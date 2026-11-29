@@ -164,7 +164,7 @@ export async function runWorkforceDay(day: string, scope: string) {
     if (!control.enabled) throw Error('Synthetic operations are paused.');
     if (day !== nextSimulationDay(control.lastDay)) throw Error('Days must run in chronological order after the simulated date has ended.');
     const rows = await tx.workforceMember.findMany({ where: { scope } });
-    const result = simulateDay(day, control.claimsPerDay, rows.map(x => JSON.parse(x.state) as MemberState));
+    const result = simulateDay(day, control.claimsPerDay, rows.map(x => JSON.parse(x.state) as MemberState), undefined, 2);
     for (const m of result.members) await tx.workforceMember.upsert({ where: { id: `${scope}:${m.id}` }, create: { id: `${scope}:${m.id}`, scope, state: JSON.stringify(m) }, update: { state: JSON.stringify(m) } });
     await tx.workforceDay.create({ data: { id, scope, day, summary: JSON.stringify(result.summary), events: JSON.stringify(result.events) } });
     for (const finding of result.findings) {
