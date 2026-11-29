@@ -1,0 +1,422 @@
+{
+  "suite": "glass-continuous-simulation",
+  "version": 1,
+  "cases": [
+    {
+      "id": "routine",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "routine90",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 7300,
+        "memberCents": 500,
+        "planCents": 6800
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "low_cash_price",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 300,
+        "memberCents": 300,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "deductible",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 2500,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "coinsurance",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "oop_boundary",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 200,
+        "planCents": 2300
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "zero_copay",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 0,
+        "planCents": 2500
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "specialty",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 240100,
+        "memberCents": 500,
+        "planCents": 239600
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "eligibility",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "67",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "missing_enrollment",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "65",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "late_feed",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "67",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "retroactive_feed",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "67",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "pa_approve",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "pa_deny",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "pa_missing",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "pa_conflict",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "appeal_overturn",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "appeal_upheld",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "pa_expired",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "quantity_limit",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "76",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "early_refill",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "79",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "network",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "40",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "excluded",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "70",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "clinical_review",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": "75",
+        "allowedCents": 0,
+        "memberCents": 0,
+        "planCents": 0
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "reversal",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "post_invoice_reversal",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "rebill",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "duplicate",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "short_payment",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "rebate_shortfall",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "repeat_contact",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    },
+    {
+      "id": "urgent_contact",
+      "version": 1,
+      "at": "2026-11-27T12:00:00.000Z",
+      "memberNumber": 1,
+      "expectation": {
+        "reject": null,
+        "allowedCents": 2500,
+        "memberCents": 500,
+        "planCents": 2000
+      },
+      "description": "Versioned fictional contract fixture; workflow transitions are covered by simulation integration tests."
+    }
+  ]
+}

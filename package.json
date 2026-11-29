@@ -2,7 +2,7 @@
   "name": "glass-pbm",
   "version": "0.1.0",
   "private": true,
-  "description": "Glass — an end-to-end transparent PBM proof of concept anchored on the Wisconsin ETF / Navitus contract (ETG0013)",
+  "description": "Glass \u2014 an end-to-end transparent PBM proof of concept anchored on the Wisconsin ETF / Navitus contract (ETG0013)",
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
@@ -23,10 +23,16 @@
     "setup": "npm run db:generate && npm run db:push && npm run packages && npm run seed && npm run enrich",
     "test": "vitest run",
     "test:watch": "vitest",
+    "compound": "node scripts/compound/run.mjs",
+    "compound:test": "node --test scripts/compound/runner.test.mjs",
     "deploy": "flyctl deploy --remote-only && node scripts/wait-for-health.mjs",
     "deploy:book": "echo 'SQLite volume book push is retired. Use db:import against Postgres.' && exit 1",
     "upload:book": "node scripts/push-book.mjs --upload-only",
-    "download:book": "node scripts/download-book.mjs"
+    "download:book": "node scripts/download-book.mjs",
+    "service:eval": "node --env-file-if-exists=.env --conditions=react-server --import tsx scripts/service-eval.ts",
+    "simulation": "node --env-file-if-exists=.env --conditions=react-server --import tsx scripts/simulation.ts",
+    "simulation:test": "node --env-file-if-exists=.env --conditions=react-server --import tsx node_modules/vitest/vitest.mjs run tests/customer-call-lab.test.ts tests/simulation-domain.test.ts tests/simulation-review.test.ts tests/simulation-control.test.ts tests/simulation-integration.test.ts --reporter=default",
+    "simulation:eval": "node --conditions=react-server --import tsx scripts/simulation-eval.ts"
   },
   "prisma": {
     "seed": "tsx scripts/seed/index.ts"

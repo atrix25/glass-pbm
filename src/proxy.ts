@@ -81,6 +81,6 @@ export function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|api/health|api/health/live|login|api/auth).*)",
+    "/((?!_next/static|_next/image|favicon.ico|api/health|api/health/live|api/slack/events|login|api/auth).*)",
   ],
 };

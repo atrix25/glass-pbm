@@ -188,7 +188,7 @@ export async function runAppealDraft(opts: {
   const canUphold = availability.atOrBelow.length > 0;
   const cited = availability.atOrBelow[0] ?? null;
 
-  const thought = await judge({
+  const thought = await judge({agentId: "appeals",
     system: SYSTEM,
     prompt: [
       `Pharmacy: ${appeal.pharmacy.name}, ${appeal.pharmacy.city}, ${appeal.pharmacy.pharmacyType === "Independent" ? "independent" : (appeal.pharmacy.chainName ?? appeal.pharmacy.pharmacyType)}.`,

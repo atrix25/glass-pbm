@@ -284,7 +284,7 @@ export async function runIntake(opts: {
 
   const fields = fieldsFor(tree.id);
 
-  const thought = await judge({
+  const thought = await judge({agentId: "pa-intake",
     system: SYSTEM,
     prompt: [
       `Criteria form: ${tree.name}.`,

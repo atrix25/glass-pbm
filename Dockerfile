@@ -31,6 +31,7 @@ COPY --from=build /app/public ./public
 COPY --from=build /app/src ./src
 COPY --from=build /app/prisma ./prisma
 COPY --from=build /app/scripts ./scripts
+COPY --from=build /app/scenarios ./scenarios
 COPY --from=build /app/tsconfig.json ./tsconfig.json
 COPY docker-entrypoint.sh ./
 RUN chmod +x docker-entrypoint.sh

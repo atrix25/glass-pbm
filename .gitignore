@@ -56,3 +56,6 @@ next-env.d.ts
 
 # ingest inputs: a 75 MB NADAC extract and the formulary PDF
 /data/raw
+
+# Local evaluation reports, screenshots, and release evidence.
+/exports/

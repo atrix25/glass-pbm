@@ -278,7 +278,7 @@ export async function runTriage(opts: {
     ].join("\n");
   }
 
-  const thought = await judge({
+  const thought = await judge({agentId: "integrity",
     system: SYSTEM,
     prompt: [
       `Signal: ${signal.detectorId}. In plain terms, ${DETECTOR_PLAIN[signal.detectorId] ?? "the subject sits well outside its peer group"}.`,

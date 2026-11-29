@@ -46,32 +46,36 @@ function connectionUrl(): string {
 }
 
 function wrapClient(client: PrismaClient): PrismaClient {
-  const raw = client.$queryRaw.bind(client);
-  const rawUnsafe = client.$queryRawUnsafe.bind(client);
-  const exec = client.$executeRaw.bind(client);
-  const execUnsafe = client.$executeRawUnsafe.bind(client);
+  // Preserve Prisma’s transaction proxy as the receiver. Binding these methods
+  // to the root client bypasses interactive transactions and their rollback.
+  const raw = client.$queryRaw;
+  const rawUnsafe = client.$queryRawUnsafe;
+  const exec = client.$executeRaw;
+  const execUnsafe = client.$executeRawUnsafe;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (client as any).$queryRaw = (strings: TemplateStringsArray, ...values: unknown[]) => {
+  (client as any).$queryRaw = function (this: PrismaClient, strings: TemplateStringsArray, ...values: unknown[]) {
     const adapted = strings.map((part) => quotePgSql(adaptSqliteDialect(part)));
     const next = Object.assign([...adapted], { raw: adapted }) as TemplateStringsArray;
-    return raw(next, ...values);
+    return raw.call(this, next, ...values);
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (client as any).$executeRaw = (strings: TemplateStringsArray, ...values: unknown[]) => {
+  (client as any).$executeRaw = function (this: PrismaClient, strings: TemplateStringsArray, ...values: unknown[]) {
     const adapted = strings.map((part) => quotePgSql(adaptSqliteDialect(part)));
     const next = Object.assign([...adapted], { raw: adapted }) as TemplateStringsArray;
-    return exec(next, ...values);
+    return exec.call(this, next, ...values);
   };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (client as any).$queryRawUnsafe = (query: string, ...values: unknown[]) =>
-    rawUnsafe(sqlitePlaceholdersToPg(query), ...values);
+  (client as any).$queryRawUnsafe = function (this: PrismaClient, query: string, ...values: unknown[]) {
+    return rawUnsafe.call(this, sqlitePlaceholdersToPg(query), ...values);
+  };
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  (client as any).$executeRawUnsafe = (query: string, ...values: unknown[]) =>
-    execUnsafe(sqlitePlaceholdersToPg(query), ...values);
+  (client as any).$executeRawUnsafe = function (this: PrismaClient, query: string, ...values: unknown[]) {
+    return execUnsafe.call(this, sqlitePlaceholdersToPg(query), ...values);
+  };
 
   return client;
 }

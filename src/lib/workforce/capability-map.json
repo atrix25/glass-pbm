@@ -1,0 +1,1067 @@
+{
+  "source": "PBM_Capability_Architecture_Mapped.html",
+  "sourceDate": "2026-10-24",
+  "note": "Local prior mapping; not verified identical to PBM_Capability_Architecture vShare.html uploaded in chat.",
+  "domains": [
+    {
+      "code": "BD",
+      "name": "Benefit Design & Modeling",
+      "function": "PRD"
+    },
+    {
+      "code": "PC",
+      "name": "Plan Configuration, Implementation & Onboarding",
+      "function": "OPS"
+    },
+    {
+      "code": "EL",
+      "name": "Eligibility & Enrollment",
+      "function": "OPS"
+    },
+    {
+      "code": "FM",
+      "name": "Formulary & Drug Management",
+      "function": "CLN"
+    },
+    {
+      "code": "UM",
+      "name": "Utilization Management, Coverage Determinations & Appeals",
+      "function": "CLN"
+    },
+    {
+      "code": "CL",
+      "name": "Claims Processing & Adjudication",
+      "function": "OPS"
+    },
+    {
+      "code": "NW",
+      "name": "Pharmacy Network",
+      "function": "NWK"
+    },
+    {
+      "code": "DS",
+      "name": "Dispensing channels",
+      "function": "NWK"
+    },
+    {
+      "code": "RB",
+      "name": "Trade / Manufacturer Relations & Rebates",
+      "function": "TRD"
+    },
+    {
+      "code": "PU",
+      "name": "Pricing & Underwriting",
+      "function": "FIN"
+    },
+    {
+      "code": "FN",
+      "name": "Financial Management, Performance & Reconciliation",
+      "function": "FIN"
+    },
+    {
+      "code": "SP",
+      "name": "Specialty & Medical-Benefit Drug Management",
+      "function": "CLN"
+    },
+    {
+      "code": "CP",
+      "name": "Clinical Programs & Population Health",
+      "function": "CLN"
+    },
+    {
+      "code": "MX",
+      "name": "Member Experience & Servicing",
+      "function": "OPS"
+    },
+    {
+      "code": "CX",
+      "name": "Client Experience & Servicing",
+      "function": "OPS"
+    },
+    {
+      "code": "PX",
+      "name": "Prescriber & Provider Experience",
+      "function": "OPS"
+    },
+    {
+      "code": "CA",
+      "name": "Client Administration & Servicing",
+      "function": "SAL"
+    },
+    {
+      "code": "RA",
+      "name": "Plan Sponsor Reporting, Insights & Intelligence",
+      "function": "DDT"
+    },
+    {
+      "code": "CO",
+      "name": "PBM Regulatory, Government Programs & Program Integrity",
+      "function": "REG"
+    },
+    {
+      "code": "DP",
+      "name": "Data, Integration & Platform Foundation",
+      "function": "DDT"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "BD-01",
+      "domain": "BD",
+      "name": "Benefit design strategy and advice",
+      "description": "Advises clients on pharmacy benefit choices based on their goals, population needs and cost and access priorities, and translates those goals into a documented benefit strategy and design options, including cost sharing, covered services and channel choices.",
+      "dependencies": [
+        "DP-04",
+        "PC-01"
+      ]
+    },
+    {
+      "id": "BD-02",
+      "domain": "BD",
+      "name": "Compare benefit design options",
+      "description": "Compares benefit design options based on expected plan cost, member out-of-pocket cost, utilization and member disruption, using a consistent population baseline and explicit assumptions to help clients understand tradeoffs and choose a design.",
+      "dependencies": [
+        "BD-01",
+        "DP-04",
+        "PC-01"
+      ]
+    },
+    {
+      "id": "PC-01",
+      "domain": "PC",
+      "name": "Configure benefit plans",
+      "description": "Converts an approved benefit design into effective-dated plan rules and system settings, including cost sharing, coverage limits and references to the selected formulary, UM and pharmacy network, so claims and related services administer the agreed benefit.",
+      "dependencies": [
+        "DP-01",
+        "PC-02"
+      ]
+    },
+    {
+      "id": "PC-02",
+      "domain": "PC",
+      "name": "Maintain client, group and plan structure",
+      "description": "Maintains effective-dated relationships and identifiers for clients, accounts, groups and benefit plans in PBM systems, including inheritance and mapping rules, to assign eligibility, benefits, pricing and reporting to the correct contractual population.",
+      "dependencies": [
+        "DP-07"
+      ]
+    },
+    {
+      "id": "PC-03",
+      "domain": "PC",
+      "name": "Manage benefit configuration changes",
+      "description": "Controls approved changes to benefit plan rules and system settings through impact assessment, approvals, effective dates, version history and release coordination, including rollback arrangements and confirmation that required testing is complete.",
+      "dependencies": [
+        "PC-01",
+        "PC-04",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "PC-04",
+      "domain": "PC",
+      "name": "Test plan changes before launch",
+      "description": "Tests new or changed plan configurations before they go live by comparing representative and exception claim scenarios with approved benefit requirements, documenting defects and regression results, and producing evidence for release acceptance.",
+      "dependencies": [
+        "CL-01",
+        "PC-01"
+      ]
+    },
+    {
+      "id": "PC-05",
+      "domain": "PC",
+      "name": "Manage member onboarding and transition",
+      "description": "Prepares members for a new or changed pharmacy benefit by identifying access impacts, coordinating onboarding communications and transfer of relevant therapy information, and arranging applicable transition support and early issue resolution to maintain medication access.",
+      "dependencies": [
+        "PC-06",
+        "PC-01",
+        "PC-04"
+      ]
+    },
+    {
+      "id": "PC-06",
+      "domain": "PC",
+      "name": "Implement and launch client plans",
+      "description": "Coordinates setup and launch of a client pharmacy benefit, including milestones, data conversion and readiness across configuration, eligibility, formulary, network and member onboarding; manages cutover, early-life issue tracking and acceptance into ongoing operations.",
+      "dependencies": [
+        "PC-01",
+        "EL-01",
+        "PC-04",
+        "PC-03"
+      ]
+    },
+    {
+      "id": "EL-01",
+      "domain": "EL",
+      "name": "Receive and validate eligibility and enrollment data",
+      "description": "Receives eligibility and enrollment data from clients and authorized partners, validates required fields, identifiers and effective dates, resolves rejected or conflicting records, and loads accepted additions, changes and terminations with reconciliation to the source submission.",
+      "dependencies": [
+        "DP-05",
+        "PC-02",
+        "DP-03"
+      ]
+    },
+    {
+      "id": "EL-02",
+      "domain": "EL",
+      "name": "Maintain member coverage and verify eligibility",
+      "description": "Maintains member coverage history, plan assignments and effective dates and uses the applicable coverage record to verify pharmacy-benefit eligibility for a service date or transaction, including retroactive corrections and downstream notification of coverage changes.",
+      "dependencies": [
+        "EL-01"
+      ]
+    },
+    {
+      "id": "EL-03",
+      "domain": "EL",
+      "name": "Manage member identifiers and ID cards",
+      "description": "Maintains the identifiers used to connect members to their pharmacy benefits and produces physical and digital member ID cards.",
+      "dependencies": [
+        "EL-02",
+        "CL-01"
+      ]
+    },
+    {
+      "id": "FM-01",
+      "domain": "FM",
+      "name": "Evaluate clinical evidence and oversee formulary governance",
+      "description": "Reviews drugs and therapeutic classes for safety, effectiveness, clinical value and place in therapy; manages clinical committee review, conflict-of-interest controls and documented decisions to establish the clinical basis for formulary and UM policy.",
+      "dependencies": [
+        "DP-01"
+      ]
+    },
+    {
+      "id": "FM-02",
+      "domain": "FM",
+      "name": "Design and maintain formularies",
+      "description": "Decides how clinically appropriate drugs should be covered and positioned by tier, preference or exclusion using clinical guidance, net cost, access and client objectives; maintains approved standard and client-specific formulary decisions with effective dates.",
+      "dependencies": [
+        "DP-01",
+        "FM-01",
+        "RB-01"
+      ]
+    },
+    {
+      "id": "FM-03",
+      "domain": "FM",
+      "name": "Publish and distribute approved formularies",
+      "description": "Converts approved formulary decisions into version-controlled lists, files and lookup content and distributes the applicable effective-dated version to downstream systems, regulators, members and prescribers; checks publication accuracy and consistency across channels.",
+      "dependencies": [
+        "FM-02",
+        "DP-05",
+        "DP-06"
+      ]
+    },
+    {
+      "id": "FM-04",
+      "domain": "FM",
+      "name": "Monitor drug pipeline and assess impact",
+      "description": "Tracks new drugs, new indications and other market developments; assesses their potential clinical, utilization and financial impact to inform future formulary, UM and client decisions.",
+      "dependencies": [
+        "DP-01"
+      ]
+    },
+    {
+      "id": "UM-01",
+      "domain": "UM",
+      "name": "Define UM policy and clinical criteria",
+      "description": "Defines when utilization-management controls are clinically appropriate and maintains evidence-based criteria, review logic and effective-dated versions for prior authorization, step therapy, quantity limits and other UM controls through the required clinical approval process.",
+      "dependencies": [
+        "FM-01",
+        "FM-02"
+      ]
+    },
+    {
+      "id": "UM-02",
+      "domain": "UM",
+      "name": "Apply client-specific UM rules",
+      "description": "Selects the approved UM policies and controls applicable to each client or population and specifies their scope, parameters and effective dates in line with clinical governance, benefit design and applicable requirements for configuration and claims enforcement.",
+      "dependencies": [
+        "UM-01",
+        "DP-06",
+        "DP-08",
+        "CL-04"
+      ]
+    },
+    {
+      "id": "UM-03",
+      "domain": "UM",
+      "name": "Manage coverage determination and prior authorization",
+      "description": "Manages initial coverage determinations, prior authorizations and applicable formulary or tier-exception requests from intake and evidence collection through authorized review, decision, required notice and recording of the coverage outcome for downstream use.",
+      "dependencies": [
+        "UM-02",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "UM-04",
+      "domain": "UM",
+      "name": "Manage appeals and redeterminations",
+      "description": "Re-reviews adverse coverage decisions through the applicable appeal process, including required clinical review, supporting evidence, timelines, notices and escalation.",
+      "dependencies": []
+    },
+    {
+      "id": "CL-01",
+      "domain": "CL",
+      "name": "Process and adjudicate pharmacy claims",
+      "description": "Processes pharmacy claims in real time by validating transaction and member information and applying benefit, coverage, clinical safety, UM and pricing rules to return an approved or rejected claim response and record the adjudication result.",
+      "dependencies": [
+        "CL-02",
+        "EL-02",
+        "PC-01",
+        "FM-02",
+        "DP-01",
+        "NW-03",
+        "FN-04"
+      ]
+    },
+    {
+      "id": "CL-02",
+      "domain": "CL",
+      "name": "Price claims and calculate reimbursement",
+      "description": "Calculates plan liability, member cost sharing and pharmacy reimbursement for a claim using the applicable client pricing schedule, pharmacy contract rates, drug-price references and benefit rules, and returns the monetary components and calculation basis to adjudication.",
+      "dependencies": [
+        "DP-06",
+        "PC-02",
+        "DP-02"
+      ]
+    },
+    {
+      "id": "CL-03",
+      "domain": "CL",
+      "name": "Manage benefit balances and other coverage",
+      "description": "Tracks and applies deductibles, out-of-pocket amounts and other benefit limits to claims, reconciles balances with relevant benefit partners, and applies other-payer coverage and payment information when coordination of benefits is required.",
+      "dependencies": [
+        "PC-01",
+        "CL-01"
+      ]
+    },
+    {
+      "id": "CL-04",
+      "domain": "CL",
+      "name": "Manage claim corrections",
+      "description": "Corrects previously processed claims when eligibility, benefits, pricing or other information changes, including reversing, rebilling or reprocessing claims.",
+      "dependencies": [
+        "FM-02",
+        "UM-03",
+        "CL-01"
+      ]
+    },
+    {
+      "id": "CL-05",
+      "domain": "CL",
+      "name": "Resolve claim exceptions",
+      "description": "Investigates rejected or non-standard pharmacy claims, resolves operational exceptions and applies documented authorized overrides; handles eligible non-point-of-sale claims and direct member reimbursement, and routes requests requiring clinical coverage decisions to UM.",
+      "dependencies": [
+        "DP-01",
+        "CL-01"
+      ]
+    },
+    {
+      "id": "NW-01",
+      "domain": "NW",
+      "name": "Design and manage pharmacy networks and channels",
+      "description": "Designs and monitors pharmacy network and channel arrangements to balance cost, geographic and service access, pharmacy performance and applicable requirements; defines preferred or participating network options and identifies access or performance gaps requiring action.",
+      "dependencies": [
+        "DP-02",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "NW-02",
+      "domain": "NW",
+      "name": "Negotiate pharmacy contracts and manage participation",
+      "description": "Negotiates and maintains pharmacy network agreements, including reimbursement terms, service obligations, participation conditions, amendments and terminations; records the agreed commercial terms for network administration, claim pricing and settlement.",
+      "dependencies": [
+        "NW-01",
+        "FN-04",
+        "DP-01"
+      ]
+    },
+    {
+      "id": "NW-03",
+      "domain": "NW",
+      "name": "Manage MAC pricing",
+      "description": "Maintains Maximum Allowable Cost (MAC) drug-price lists, applicable pricing methodology and effective-dated updates; reviews pharmacy MAC reimbursement appeals and communicates approved list or claim adjustments to the responsible processing teams.",
+      "dependencies": [
+        "DP-02",
+        "DP-08",
+        "NW-02"
+      ]
+    },
+    {
+      "id": "NW-04",
+      "domain": "NW",
+      "name": "Manage pharmacy credentialing and network enrollment",
+      "description": "Verifies pharmacy qualifications, licenses and required screening results before network admission and during ongoing participation; maintains credentialing status, enrollment records and recredentialing or suspension actions against approved network requirements.",
+      "dependencies": [
+        "CL-01",
+        "NW-02",
+        "FN-05"
+      ]
+    },
+    {
+      "id": "NW-05",
+      "domain": "NW",
+      "name": "Manage pharmacy payments and settlement",
+      "description": "Aggregates pharmacy payables from adjudicated claims and approved adjustments, applies settlement terms, issues payments and remittance detail, and reconciles disbursements, recoupments and pharmacy payment discrepancies.",
+      "dependencies": [
+        "NW-03",
+        "CO-05",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "NW-06",
+      "domain": "NW",
+      "name": "Manage pharmacy audits and compliance",
+      "description": "Monitors pharmacy adherence to network and contractual requirements, conducts risk-based or scheduled pharmacy audits, documents findings and manages corrective actions and audit appeals; refers suspected fraud or broader program-integrity issues for investigation.",
+      "dependencies": [
+        "CL-01",
+        "DP-06",
+        "MX-02"
+      ]
+    },
+    {
+      "id": "NW-09",
+      "domain": "NW",
+      "name": "Provide pharmacy help desk and self-service",
+      "description": "Provides pharmacies with assisted support and digital self-service for claim, payment, eligibility, formulary, MAC pricing and network-participation questions; logs and triages inquiries, coordinates resolution with responsible PBM teams, and provides authorized pharmacy users with role-based portal access and tracking of submitted requests.",
+      "dependencies": []
+    },
+    {
+      "id": "NW-07",
+      "domain": "DS",
+      "name": "Operate mail-order and home-delivery dispensing",
+      "description": "Operates or oversees contracted mail-order and home-delivery pharmacy services, including prescription intake, pharmacist verification, inventory and order fulfillment, refills, shipment tracking and delivery-exception handling under applicable dispensing and quality controls.",
+      "dependencies": [
+        "SP-01",
+        "CL-01",
+        "DP-06"
+      ]
+    },
+    {
+      "id": "NW-08",
+      "domain": "DS",
+      "name": "Operate specialty dispensing",
+      "description": "Operates or oversees contracted specialty pharmacy dispensing, including prescription validation, drug procurement and inventory, limited-distribution access, required accreditation and handling controls, and accurate fulfillment and delivery with order-status visibility.",
+      "dependencies": []
+    },
+    {
+      "id": "RB-01",
+      "domain": "RB",
+      "name": "Develop and negotiate manufacturer contracts",
+      "description": "Develops manufacturer contracting strategy and negotiates rebates, discounts, price protection, fees and other commercial terms, using clinical and formulary inputs and net-cost analysis; documents executed agreements consistent with the selected PBM commercial model.",
+      "dependencies": [
+        "FM-02",
+        "DP-01"
+      ]
+    },
+    {
+      "id": "RB-02",
+      "domain": "RB",
+      "name": "Set up manufacturer contracts",
+      "description": "Converts signed manufacturer contracts into effective-dated calculation rules, including eligible products, utilization definitions, exclusions, rates, performance conditions and payment terms, and validates those rules for rebate and other manufacturer-payment administration.",
+      "dependencies": [
+        "RB-01",
+        "FM-02"
+      ]
+    },
+    {
+      "id": "RB-03",
+      "domain": "RB",
+      "name": "Calculate and invoice manufacturer rebates",
+      "description": "Identifies contract-eligible drug utilization, applies manufacturer calculation rules and exclusions, calculates earned rebates and other applicable contractual amounts, and issues supported invoices with adjustments and invoice-status tracking.",
+      "dependencies": [
+        "RB-02",
+        "DP-02",
+        "DP-05",
+        "FN-05"
+      ]
+    },
+    {
+      "id": "RB-04",
+      "domain": "RB",
+      "name": "Reconcile rebates and settle with clients",
+      "description": "Reconciles manufacturer receipts to invoiced amounts, investigates shortfalls and timing differences, and allocates or remits client amounts under the applicable pass-through and settlement terms, retaining traceable allocation and adjustment records.",
+      "dependencies": [
+        "RB-02",
+        "RA-07",
+        "DP-03"
+      ]
+    },
+    {
+      "id": "RB-05",
+      "domain": "RB",
+      "name": "Manage value- and outcomes-based contracts",
+      "description": "Administers manufacturer agreements whose financial terms depend on agreed clinical, utilization or total-cost outcomes by defining measurement populations and methods, obtaining permitted outcome data, validating results and determining payment adjustments and dispute resolution.",
+      "dependencies": []
+    },
+    {
+      "id": "PU-01",
+      "domain": "PU",
+      "name": "Set pricing models and commercial rules",
+      "description": "Defines approved client pricing models, fee structures, financial-guarantee constructs and economic guardrails, including eligibility conditions, risk limits and exception-approval rules that govern which commercial offers the PBM may make.",
+      "dependencies": [
+        "DP-04",
+        "BD-01"
+      ]
+    },
+    {
+      "id": "PU-02",
+      "domain": "PU",
+      "name": "Underwrite clients and forecast economics",
+      "description": "Estimates expected pharmacy costs, revenues and financial risk for prospective or renewing clients using population and utilization data, network and manufacturer economics, trend assumptions and benefit choices to inform pricing, guarantees and expected margin.",
+      "dependencies": [
+        "PU-01",
+        "RB-02",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "PU-03",
+      "domain": "PU",
+      "name": "Price client deals and develop offers",
+      "description": "Develops and approves client-specific prices, fees, financial guarantees and offer alternatives by applying underwriting forecasts and commercial guardrails; reprices the relevant utilization baseline and documents the terms and expected economics of each proposed deal.",
+      "dependencies": [
+        "PU-01",
+        "PU-02",
+        "DP-04",
+        "RA-05"
+      ]
+    },
+    {
+      "id": "FN-01",
+      "domain": "FN",
+      "name": "Track client economics, margins and accruals",
+      "description": "Tracks client-level revenue, cost, margin and accruals against priced expectations, explains actual-versus-forecast variances and assigns financial follow-up actions using reconciled claims, fee, rebate and guarantee information.",
+      "dependencies": [
+        "PU-02",
+        "FN-03",
+        "FN-02",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "FN-02",
+      "domain": "FN",
+      "name": "Bill clients",
+      "description": "Generates and issues client invoices for adjudicated claims, contracted fees, adjustments and credits, with traceable supporting detail; manages billing corrections and disputes and reconciles invoice totals to the underlying charge records.",
+      "dependencies": [
+        "DP-05",
+        "FN-06",
+        "PC-02"
+      ]
+    },
+    {
+      "id": "FN-03",
+      "domain": "FN",
+      "name": "Track and reconcile client guarantees",
+      "description": "Measures performance against contractual financial and service guarantees using agreed definitions, populations, exclusions and periods; calculates shortfalls or credits, reconciles them with clients and authorizes resulting settlement adjustments on the agreed schedule.",
+      "dependencies": [
+        "DP-05",
+        "PU-01"
+      ]
+    },
+    {
+      "id": "FN-04",
+      "domain": "FN",
+      "name": "Maintain client pricing schedules and benchmarks",
+      "description": "Maintains effective-dated client pricing schedules, benchmark references, rate definitions and contractual calculation rules used for claim pricing, guarantee measurement and reconciliation, preserving version history and controlled changes to agreed terms.",
+      "dependencies": [
+        "DP-01"
+      ]
+    },
+    {
+      "id": "FN-05",
+      "domain": "FN",
+      "name": "Manage client funding and cash",
+      "description": "Forecasts and manages client funding, cash receipts and liquidity for pharmacy and client settlements, including funding schedules, receivable follow-up and reconciliation of cash movements with claims, fees and manufacturer receipts.",
+      "dependencies": [
+        "FN-02",
+        "NW-05",
+        "RB-04"
+      ]
+    },
+    {
+      "id": "FN-06",
+      "domain": "FN",
+      "name": "Record financial transactions and controls",
+      "description": "Records claims, rebates, fees and payments in the general ledger, reconciles financial activity and applies controls to support accurate financial reporting.",
+      "dependencies": [
+        "DP-05",
+        "DP-07"
+      ]
+    },
+    {
+      "id": "SP-01",
+      "domain": "SP",
+      "name": "Support patients with specialty drug access and therapy",
+      "description": "Helps specialty patients start and stay on therapy through benefit investigation, authorization and affordability navigation, therapy onboarding and specialty-specific clinical and adherence support, coordinating with prescribers and dispensing pharmacies to resolve access barriers.",
+      "dependencies": [
+        "UM-02",
+        "MX-01",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "SP-02",
+      "domain": "SP",
+      "name": "Manage specialty drugs across medical and pharmacy benefits",
+      "description": "Manages specialty drug use across medical and pharmacy benefits within the contracted scope, coordinating clinical policies, benefit assignment, reimbursement approaches, drug and channel options and site-of-care decisions to support appropriate access and total-cost management.",
+      "dependencies": [
+        "UM-01",
+        "UM-02",
+        "RA-07",
+        "DP-03",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "SP-03",
+      "domain": "SP",
+      "name": "Manage specialty drug affordability through manufacturer assistance",
+      "description": "Designs and administers specialty manufacturer-assistance programs by checking member and program eligibility, coordinating enrollment and available assistance, and applying permitted benefit and accumulator rules with reconciliation of assistance used and unresolved affordability gaps.",
+      "dependencies": [
+        "CL-02"
+      ]
+    },
+    {
+      "id": "CP-01",
+      "domain": "CP",
+      "name": "Identify clinical opportunities and prioritize members",
+      "description": "Identifies members with medication-related risks, therapy gaps or support needs using approved clinical rules and available data, prioritizes them by need and likely intervention benefit, and produces actionable referrals for appropriate clinical programs.",
+      "dependencies": [
+        "DP-03",
+        "DP-04",
+        "DP-09"
+      ]
+    },
+    {
+      "id": "CP-02",
+      "domain": "CP",
+      "name": "Improve medication use, adherence and care gaps",
+      "description": "Addresses medication-related adherence, safety, quality and therapy gaps through targeted interventions with members, prescribers and pharmacies.",
+      "dependencies": [
+        "CP-01",
+        "DP-04",
+        "PX-03",
+        "MX-01"
+      ]
+    },
+    {
+      "id": "CP-03",
+      "domain": "CP",
+      "name": "Deliver medication therapy management",
+      "description": "Provides medication therapy management for eligible members, including comprehensive or targeted medication reviews, identification and resolution of medication-related problems, documented action plans and follow-up, and applicable Medicare Part D MTM records and reporting.",
+      "dependencies": [
+        "CP-01",
+        "CO-02",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "CP-04",
+      "domain": "CP",
+      "name": "Run condition-specific clinical programs",
+      "description": "Designs and runs clinical programs for specific conditions and populations, combining medication management with coaching, education and care navigation.",
+      "dependencies": [
+        "CP-01",
+        "DP-04",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "CP-05",
+      "domain": "CP",
+      "name": "Measure clinical program effectiveness and outcomes",
+      "description": "Measures the effect of clinical programs and interventions on medication use, adherence, care gaps, clinical outcomes and cost, using defined populations, comparison groups and agreed methods; reports results and attributable impact to clients and program owners and feeds findings back to program design, targeting and prioritization.",
+      "dependencies": []
+    },
+    {
+      "id": "MX-01",
+      "domain": "MX",
+      "name": "Provide member service and digital self-service",
+      "description": "Helps members by phone, chat and digital self-service with benefit and prescription questions, including understanding coverage and claims outcomes, using their benefits and resolving issues.",
+      "dependencies": [
+        "DP-08",
+        "EL-02",
+        "CL-01",
+        "DP-07",
+        "DP-09"
+      ]
+    },
+    {
+      "id": "MX-02",
+      "domain": "MX",
+      "name": "Deliver proactive member communications",
+      "description": "Delivers required and personalized member communications triggered by benefit changes, medication-access events, savings opportunities and service updates, managing approved content, recipient selection, channel preferences and delivery tracking with appropriate follow-up.",
+      "dependencies": [
+        "DP-05",
+        "DP-07",
+        "EL-02",
+        "CL-01",
+        "UM-02"
+      ]
+    },
+    {
+      "id": "MX-03",
+      "domain": "MX",
+      "name": "Manage member complaints and grievances",
+      "description": "Receives and classifies member complaints and formal grievances, investigates service or quality concerns, coordinates resolution, tracks applicable response requirements and communicates and records outcomes; routes coverage-decision disputes to the appropriate determination or appeal process.",
+      "dependencies": [
+        "DP-05",
+        "DP-08",
+        "DP-09",
+        "MX-02"
+      ]
+    },
+    {
+      "id": "CX-01",
+      "domain": "CX",
+      "name": "Provide client service and issue resolution",
+      "description": "Provides assisted operational support to plan sponsors and authorized client users, logging and triaging benefit-administration questions, service requests and issues, coordinating resolution with responsible PBM teams and communicating status through closure.",
+      "dependencies": []
+    },
+    {
+      "id": "CX-02",
+      "domain": "CX",
+      "name": "Provide client digital self-service",
+      "description": "Provides authorized client users with digital access to operational PBM information, service-request submission and status tracking, and approved administrative actions, using permission controls, validation and an audit trail of completed changes.",
+      "dependencies": []
+    },
+    {
+      "id": "PX-01",
+      "domain": "PX",
+      "name": "Provide real-time prescription benefit information",
+      "description": "Gives prescribers patient- and plan-specific benefit information at the point of prescribing, including coverage, estimated member cost, UM requirements and clinically appropriate covered alternatives, using current benefit and pricing information for the proposed prescription.",
+      "dependencies": [
+        "CL-03",
+        "FM-02",
+        "DP-06"
+      ]
+    },
+    {
+      "id": "PX-02",
+      "domain": "PX",
+      "name": "Manage electronic prior authorization and status",
+      "description": "Enables prescribers to submit electronic prior-authorization requests and supporting information, respond to information requests and receive case status and decisions through EHR and ePA channels, maintaining traceable exchange with the UM case record.",
+      "dependencies": [
+        "UM-02",
+        "DP-06",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "PX-03",
+      "domain": "PX",
+      "name": "Send prescriber communications and clinical messages",
+      "description": "Sends approved formulary, coverage, safety, utilization and evidence-based care messages to the relevant prescribers through appropriate channels, matching recipients to the issue and tracking delivery and requested follow-up where applicable.",
+      "dependencies": [
+        "DP-02",
+        "DP-08",
+        "CP-02",
+        "FM-02"
+      ]
+    },
+    {
+      "id": "PX-04",
+      "domain": "PX",
+      "name": "Provide provider digital self-service",
+      "description": "Provides authorized prescribers and provider staff digital access to formulary and benefit information, authorization status, document exchange and routine service requests, with role-based permissions and tracking of submitted actions.",
+      "dependencies": [
+        "DP-05",
+        "UM-02",
+        "FM-03",
+        "DP-07"
+      ]
+    },
+    {
+      "id": "CA-01",
+      "domain": "CA",
+      "name": "Manage client acquisition, proposals and renewals",
+      "description": "Manages the client acquisition and renewal lifecycle, including opportunity qualification, consultant and broker engagement, RFP coordination, proposal assembly and submission, negotiation coordination and handoff of the awarded business to contracting and implementation.",
+      "dependencies": [
+        "PU-03",
+        "BD-01"
+      ]
+    },
+    {
+      "id": "CA-02",
+      "domain": "CA",
+      "name": "Model and present client savings opportunities",
+      "description": "Assembles and presents client-specific savings opportunities for prospects and renewals by combining benefit, pricing and clinical-program scenarios with validated assumptions, quantified financial impacts and member tradeoffs to support the client commercial decision.",
+      "dependencies": [
+        "PU-03",
+        "CA-01"
+      ]
+    },
+    {
+      "id": "CA-03",
+      "domain": "CA",
+      "name": "Manage client relationships",
+      "description": "Manages ongoing client relationships through account governance, business reviews, relationship plans and cross-functional commitments; oversees major escalations and coordinates retention and growth actions based on client objectives and service performance.",
+      "dependencies": [
+        "DP-08",
+        "RA-01"
+      ]
+    },
+    {
+      "id": "CA-04",
+      "domain": "CA",
+      "name": "Maintain client contracts and terms",
+      "description": "Maintains executed client agreements, amendments and effective-dated service, pricing, guarantee, data-access and responsibility terms; tracks obligations and distributes authoritative contract requirements to implementation, operations, finance and client teams.",
+      "dependencies": [
+        "FN-03",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "CA-05",
+      "domain": "CA",
+      "name": "Manage event-driven client changes",
+      "description": "Identifies client-impacting events, assesses effects on benefits, cost and contractual commitments, agrees the response with the client and coordinates accountable workstreams, approvals and communications through completion of the resulting change.",
+      "dependencies": []
+    },
+    {
+      "id": "RA-01",
+      "domain": "RA",
+      "name": "Report plan performance and spending",
+      "description": "Reports pharmacy-benefit spending, drug utilization and operational and clinical performance using agreed measures, reporting periods and population definitions, with views across specialty, formulary, UM, pharmacy networks and clinical programs and traceability to underlying data.",
+      "dependencies": [
+        "DP-04",
+        "RA-06"
+      ]
+    },
+    {
+      "id": "RA-02",
+      "domain": "RA",
+      "name": "Show pricing, rebate and guarantee performance",
+      "description": "Provides clients with traceable views of pricing, manufacturer rebates and financial and service guarantee performance, showing applicable contract terms, measured results, reconciliation status and approved credits or amounts due.",
+      "dependencies": [
+        "DP-04"
+      ]
+    },
+    {
+      "id": "RA-03",
+      "domain": "RA",
+      "name": "Provide regulatory and audit reporting",
+      "description": "Produces client regulatory, fiduciary-oversight and audit reporting packages using approved requirements and validated data, with supporting records and calculation traceability; manages report review and delivery to the authorized sponsor, regulator or auditor.",
+      "dependencies": [
+        "RA-01",
+        "RA-02",
+        "CO-04"
+      ]
+    },
+    {
+      "id": "RA-04",
+      "domain": "RA",
+      "name": "Analyze trends and cost drivers",
+      "description": "Analyzes changes in pharmacy spending by separating utilization, price, drug and channel mix, population and new-drug effects; compares appropriate periods or cohorts and explains the principal drivers and material outliers for client decision-making.",
+      "dependencies": [
+        "RA-01",
+        "DP-04"
+      ]
+    },
+    {
+      "id": "RA-05",
+      "domain": "RA",
+      "name": "Model scenarios and support plan decisions",
+      "description": "Provides reusable scenario analysis for plan decisions, comparing benefit, formulary, network or clinical-management options on a consistent baseline with explicit assumptions, financial and member impacts and sensitivity ranges for use by design, account and client teams.",
+      "dependencies": [
+        "DP-04",
+        "FN-04",
+        "RA-04"
+      ]
+    },
+    {
+      "id": "RA-06",
+      "domain": "RA",
+      "name": "Provide client analytics and data access",
+      "description": "Provides authorized clients and their designated analysts with governed dashboards, query tools, data extracts and feeds for pharmacy-benefit analysis and audit, including measure definitions, data lineage, access controls and agreed refresh and delivery expectations.",
+      "dependencies": [
+        "DP-04",
+        "DP-07",
+        "RA-01"
+      ]
+    },
+    {
+      "id": "RA-07",
+      "domain": "RA",
+      "name": "Analyze integrated medical and pharmacy data",
+      "description": "Uses appropriately linked medical and pharmacy data to analyze care patterns, duplicate therapy, cross-benefit opportunities and total healthcare costs, documenting data coverage and limitations and producing integrated insights for clients and clinical teams.",
+      "dependencies": [
+        "DP-03",
+        "DP-04",
+        "DP-05"
+      ]
+    },
+    {
+      "id": "CO-01",
+      "domain": "CO",
+      "name": "Manage regulatory requirements, licenses and accreditation",
+      "description": "Monitors and interprets applicable PBM requirements, maintains an obligations register and required licenses, registrations and accreditations, assigns resulting business changes to accountable owners and tracks evidence of implementation and renewal.",
+      "dependencies": [
+        "DP-08"
+      ]
+    },
+    {
+      "id": "CO-02",
+      "domain": "CO",
+      "name": "Administer Medicare Part D requirements",
+      "description": "Coordinates the PBM responsibilities delegated or otherwise assigned for Medicare Part D and applicable EGWP business, including program-rule changes, prescription drug event data and other submissions, controls, reconciliations and evidence of compliance across operational functions.",
+      "dependencies": [
+        "CL-01",
+        "FM-03",
+        "CO-06",
+        "EL-01"
+      ]
+    },
+    {
+      "id": "CO-03",
+      "domain": "CO",
+      "name": "Administer Medicaid requirements and state compliance",
+      "description": "Coordinates PBM responsibilities for each contracted Medicaid program, including state-specific benefit and reimbursement rules, encounter and utilization-data submissions, reconciliation, delegated oversight and compliance evidence, while tracking applicable state PBM requirements.",
+      "dependencies": [
+        "CL-01",
+        "NW-02",
+        "CO-06"
+      ]
+    },
+    {
+      "id": "CO-04",
+      "domain": "CO",
+      "name": "Manage commercial PBM compliance and support plan fiduciary obligations",
+      "description": "Coordinates compliance obligations applicable to PBM services for commercial group health plans, including contractual disclosures, transparency and plan-sponsor oversight support; identifies any fiduciary responsibilities applicable to the specific role and arrangement with legal review.",
+      "dependencies": [
+        "CO-01"
+      ]
+    },
+    {
+      "id": "CO-05",
+      "domain": "CO",
+      "name": "Detect and investigate fraud, waste and abuse",
+      "description": "Identifies and investigates potential fraud, waste and abuse (FWA) involving pharmacies, prescribers, members or other parties; manages referrals, recovery actions and required program-integrity reporting.",
+      "dependencies": [
+        "DP-05",
+        "DP-08"
+      ]
+    },
+    {
+      "id": "CO-06",
+      "domain": "CO",
+      "name": "Manage the compliance program and delegated entities",
+      "description": "Operates the PBM compliance program through risk assessment, policies, training, required screening, monitoring and corrective-action tracking; oversees delegated entities and coordinates regulatory audit responses and evidence of remediation.",
+      "dependencies": [
+        "DP-04",
+        "DP-08",
+        "CO-01"
+      ]
+    },
+    {
+      "id": "CO-07",
+      "domain": "CO",
+      "name": "Manage privacy and permitted data use",
+      "description": "Defines and oversees permitted collection, use, sharing, retention and de-identification of PBM data, including consent or authorization requirements where applicable, data-use approvals and privacy-incident assessment and response obligations.",
+      "dependencies": [
+        "DP-07"
+      ]
+    },
+    {
+      "id": "CO-08",
+      "domain": "CO",
+      "name": "Oversee responsible AI and model risk",
+      "description": "Defines how AI and other models can be used and the oversight required, including approvals, human review, disclosure, testing, ongoing monitoring, changes and escalation of model risks.",
+      "dependencies": [
+        "CO-07",
+        "DP-07"
+      ]
+    },
+    {
+      "id": "DP-01",
+      "domain": "DP",
+      "name": "Manage external drug, clinical and market reference data",
+      "description": "Acquires, validates, versions and distributes approved external drug, clinical and market-price reference data, maintaining source provenance, effective dates and update controls so operational and analytical consumers use the appropriate reference version.",
+      "dependencies": []
+    },
+    {
+      "id": "DP-02",
+      "domain": "DP",
+      "name": "Manage pharmacy and prescriber reference data",
+      "description": "Maintains governed pharmacy and prescriber reference records, including identifiers, locations, affiliations and approved-source status attributes, resolving duplicates and distributing controlled updates for consistent identification across PBM functions.",
+      "dependencies": [
+        "DP-05"
+      ]
+    },
+    {
+      "id": "DP-03",
+      "domain": "DP",
+      "name": "Resolve person and member identity across systems",
+      "description": "Resolves records referring to the same person or member across authorized data sources and coverage periods, maintaining match confidence, exceptions and identifier crosswalks under permitted-use and client-separation controls so information is linked accurately.",
+      "dependencies": [
+        "DP-05",
+        "EL-02"
+      ]
+    },
+    {
+      "id": "DP-04",
+      "domain": "DP",
+      "name": "Manage the enterprise data platform and shared definitions",
+      "description": "Ingests and governs operational data for shared reporting, analytics, finance, regulatory and AI use, maintaining common data models, business definitions, quality rules, lineage, history and access-ready datasets across approved PBM information domains.",
+      "dependencies": [
+        "DP-05",
+        "DP-01",
+        "DP-07"
+      ]
+    },
+    {
+      "id": "DP-05",
+      "domain": "DP",
+      "name": "Manage integrations, APIs and events",
+      "description": "Operates integrations that exchange data among PBM systems and authorized partners through files, APIs and events, managing interface contracts, mappings, delivery monitoring, error handling and replay so required information reaches the correct consumers reliably.",
+      "dependencies": [
+        "DP-07"
+      ]
+    },
+    {
+      "id": "DP-06",
+      "domain": "DP",
+      "name": "Manage standards and transaction connectivity",
+      "description": "Implements and maintains the industry standards used to exchange information with pharmacies, prescribers, payers and other partners, including pharmacy transactions, e-prescribing, formulary, payment and healthcare data exchange standards.",
+      "dependencies": [
+        "DP-05"
+      ]
+    },
+    {
+      "id": "DP-07",
+      "domain": "DP",
+      "name": "Manage identity, access and tenant security",
+      "description": "Manages secure access to PBM systems for members, clients, pharmacies, prescribers, partners and staff, including authentication, role-based access, single sign-on (SSO) and controls that keep each client’s data separate.",
+      "dependencies": []
+    },
+    {
+      "id": "DP-08",
+      "domain": "DP",
+      "name": "Manage workflow, case and document tools",
+      "description": "Provides and operates reusable workflow, case, task and document-management services with configurable routing, deadlines, evidence capture, access controls and audit history for operational, clinical, implementation and compliance processes.",
+      "dependencies": [
+        "DP-07"
+      ]
+    },
+    {
+      "id": "DP-09",
+      "domain": "DP",
+      "name": "Manage the AI/ML platform and models",
+      "description": "Provides shared services to develop, validate, deploy and operate AI and machine-learning models, including governed data and retrieval access, model and prompt versions, performance monitoring, human-review integration and controlled rollback or retirement.",
+      "dependencies": [
+        "DP-04",
+        "CO-08"
+      ]
+    },
+    {
+      "id": "DP-10",
+      "domain": "DP",
+      "name": "Operate PBM platforms and service resilience",
+      "description": "Operates and supports the shared PBM technology platforms and environments, including monitoring, incident and change management, capacity and performance management, release and environment control, and backup, disaster recovery and business-continuity capabilities, so critical services meet agreed availability and recovery targets.",
+      "dependencies": []
+    }
+  ]
+}

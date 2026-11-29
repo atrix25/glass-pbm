@@ -20,7 +20,7 @@ Glass runs as **one Fly app per plan sponsor / contract**, backed by **Postgres*
 | `SERVICE_API_KEY` | Pharmacy POS / switch adapters |
 | `DEMO_FEATURES` | `1` demo clock/roles; `0` production |
 | `TENANT_CONTRACT_ID` / `TENANT_SPONSOR_ID` | Single-tenant identity |
-| `ANTHROPIC_API_KEY` | Optional agent brain |
+| `OPENAI_API_KEY` | Agent model provider |
 
 ## Auth modes
 

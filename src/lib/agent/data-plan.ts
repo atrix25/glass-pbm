@@ -2,7 +2,7 @@
  * Deterministic intent routing for the data agent.
  *
  * Same design as member-service planning: a regex router that produces a list
- * of tool calls. When ANTHROPIC_API_KEY is set the agent may ask the brain to
+ * of tool calls. When OPENAI_API_KEY is set the agent may ask the brain to
  * choose an intent, but the fallback here always produces the same shape, and
  * every figure still comes from a tool.
  */
@@ -624,7 +624,7 @@ export async function planDataCalls(question: string): Promise<DataPlan> {
     };
   };
 
-  const thought = await judge({
+  const thought = await judge({agentId: "data-planner",
     system: `You route plan-sponsor analytics questions for Sapphire, a pharmacy benefit platform.
 Choose exactly one intent. Do not invent numbers. claimRef is only a claim id/number if the user named one.
 Intents: book-totals, guarantees, rebates, spread, awp, trends, top-spend, settlement, scorecard, prior-auth, mac, member-experience, integrity, claim-rejects, clinical, eligibility, formulary-um, formulary-search, claim-lookup, claim-detail, full-report, unknown.

@@ -1,0 +1,59 @@
+name: Member service regression
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  service-evaluation:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run compound:test
+      - run: npx vitest run tests/member-service-evaluation.test.ts tests/workforce-service-agent.test.ts tests/simulation-domain.test.ts --reporter=default
+      - run: npm run service:eval
+      - run: npm run simulation:eval
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: member-service-evaluation
+          path: |
+            exports/member-service-evaluation.json
+            exports/simulation-evaluation.json
+          if-no-files-found: warn
+  simulation-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: glass
+          POSTGRES_PASSWORD: glass-test-only
+          POSTGRES_DB: glass_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U glass -d glass_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://glass:glass-test-only@localhost:5432/glass_test
+      SIMULATION_DB_TEST: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run db:push
+      - run: npm run simulation:test

@@ -9,7 +9,10 @@ import path from "node:path";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const worker = path.join(here, "worker.ts");
-const child = spawn(process.execPath, ["--import", "tsx", worker], {
+// The standalone worker runs outside Next.js. Add React's server condition so
+// the `server-only` marker resolves to its no-op server entry instead of the
+// package's intentional client-import error.
+const child = spawn(process.execPath, ["--conditions=react-server", "--import", "tsx", worker], {
   stdio: "inherit",
   env: process.env,
   cwd: path.join(here, ".."),

@@ -1,3 +1,8 @@
+import { startSimulationLoops } from '../src/lib/simulation/worker';
+import { runServiceTurn, runServiceFollowup } from '../src/lib/workforce/service-runtime';
+import { advanceEligibilityJourney } from '../src/lib/workforce/journey';
+import { deliverWorkforceActivity } from '../src/lib/workforce/notifications';
+import { workforceScope } from '../src/lib/workforce/scope';
 /**
  * Background worker: claims Postgres jobs with SKIP LOCKED and runs them.
  *
@@ -11,6 +16,8 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "../src/lib/db";
 import {
   claimNextJob,
+  DeferredJobError,
+  deferJob,
   renewJobLease,
   completeJob,
   failJob,
@@ -23,12 +30,43 @@ import { replay } from "../src/lib/engine/replay";
 import { getCurrentReading, saveSnapshot } from "../src/lib/queries/nps";
 import { resolveClock } from "../src/lib/clock";
 import { refreshBookDayRollups } from "../src/lib/rollups";
+import { processSlackEvent } from "../src/lib/slack/process-event";
+import { scheduleWorkforceDay, runWorkforceDay, recordWorkforceFailure } from "../src/lib/workforce/store";
+import { answerDailyAccountQuestion } from "../src/lib/workforce/brief";
 
 const WORKER_ID = process.env.FLY_MACHINE_ID ?? `worker-${randomBytes(4).toString("hex")}`;
 const POLL_MS = Number(process.env.WORKER_POLL_MS ?? 2000);
 
 async function handleJob(type: string, payload: Record<string, unknown>, jobId: string) {
   switch (type) {
+    case 'workforce-service': {
+      if(typeof payload.sessionId!=='string'||!Number.isInteger(payload.turn))throw Error('Invalid service job.');
+      return runServiceTurn(payload.sessionId,payload.turn as number);
+    }
+    case 'workforce-service-followup': {
+      if(typeof payload.sessionId!=='string')throw Error('Invalid service follow-up.');
+      return runServiceFollowup(payload.sessionId);
+    }
+    case 'workforce-journey': {
+      if(typeof payload.journeyId!=='string'||!Number.isInteger(payload.revision))throw Error('Invalid journey job.');
+      return advanceEligibilityJourney(payload.journeyId,payload.revision as number);
+    }
+    case 'workforce-brief': {
+      if (typeof payload.day !== 'string') throw Error('Missing account brief day.');
+      return answerDailyAccountQuestion(payload.day);
+    }
+    case "workforce-day": {
+      if (typeof payload.day !== 'string' || typeof payload.scope !== 'string') throw Error('Invalid workforce job.');
+      try { return await runWorkforceDay(payload.day, payload.scope); }
+      catch (error) {
+        await recordWorkforceFailure(payload.day, error instanceof Error ? error.message : String(error));
+        throw error;
+      }
+    }
+    case "slack_message": {
+      if (typeof payload.eventId !== "string") throw new Error("Slack job is missing eventId");
+      return processSlackEvent(payload.eventId);
+    }
     case "benefit-impact": return analyzeBenefitChange(payload as Parameters<typeof analyzeBenefitChange>[0]);
     case "gemma-validate": return validateGemma(payload as Parameters<typeof validateGemma>[0]);
     case "savings-v1": {
@@ -86,8 +124,13 @@ async function tick() {
     console.log(`[worker ${WORKER_ID}] completed ${job.id}`);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    console.error(`[worker ${WORKER_ID}] failed ${job.id}:`, message);
-    await failJob(job.id, message,WORKER_ID);
+    if (err instanceof DeferredJobError) {
+      await deferJob(job.id, message, err.availableAt, WORKER_ID);
+      console.log(`[worker ${WORKER_ID}] deferred ${job.id} until ${err.availableAt.toISOString()}`);
+    } else {
+      console.error(`[worker ${WORKER_ID}] failed ${job.id}:`, message);
+      await failJob(job.id, message,WORKER_ID);
+    }
   } finally {clearInterval(heartbeat)}
   return true;
 }
@@ -96,8 +139,18 @@ async function main() {
   console.log(`[worker ${WORKER_ID}] starting`);
   // Touch DB so a bad DATABASE_URL fails fast.
   await prisma.$queryRaw`SELECT 1`;
+  startSimulationLoops();
+  let nextWorkforceTick = 0;
   for (;;) {
     try {
+      if (Date.now() >= nextWorkforceTick) {
+        nextWorkforceTick = Date.now() + 60_000;
+        // Scheduling failures must not interrupt Slack or other operational jobs.
+        try { await scheduleWorkforceDay(); }
+        catch (error) { console.error('[workforce] scheduler failed', error instanceof Error ? error.message : String(error)); }
+      }
+      try { await deliverWorkforceActivity(workforceScope()); }
+      catch(error) { console.error("[workforce] notification delivery failed",error instanceof Error?error.message:String(error)); }
       const worked = await tick();
       if (!worked) await new Promise((r) => setTimeout(r, POLL_MS));
     } catch (err) {

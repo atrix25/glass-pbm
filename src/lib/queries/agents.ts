@@ -179,7 +179,7 @@ export async function getFleet(clock: SimulationClock): Promise<FleetOverview> {
     totalHeld: proposals.filter((p) => p.consequential).length,
     totalCostMillicents: runs.reduce((s, r) => s + r.costMillicents, 0),
     hoursDisplaced,
-    modelConfigured: Boolean(process.env.ANTHROPIC_API_KEY),
+    modelConfigured: Boolean(process.env.OPENAI_API_KEY),
     modelRuns: runs.filter((r) => r.brain === "model" || r.brain === "mixed")
       .length,
   };

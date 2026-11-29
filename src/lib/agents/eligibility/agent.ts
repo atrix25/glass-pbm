@@ -136,7 +136,7 @@ export async function runResolver(opts: {
         : "No member on file matches this identifier.",
   );
 
-  const thought = await judge({
+  const thought = await judge({agentId: "eligibility",
     system: SYSTEM,
     prompt: [
       `Reject ${tx.rejectCode}: ${HUMAN_DEFECT[tx.rejectCode ?? ""] ?? tx.rejectReason}.`,

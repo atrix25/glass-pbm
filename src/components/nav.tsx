@@ -94,7 +94,7 @@ export function SideNav({ groups }: { groups: NavGroup[] }) {
               const Icon = ICONS[item.icon];
               const active =
                 (item.href.startsWith("/workspace") ? pathname === "/workspace" && (params.get("view")??"overview") === (new URL(item.href,"https://sapphire.invalid").searchParams.get("view")??"overview") : pathname === item.href) ||
-                (item.href !== "/" && item.href !== "/sponsor" && pathname.startsWith(`${item.href}/`));
+                (item.href !== "/" && item.href !== "/sponsor" && item.href !== "/workforce" && pathname.startsWith(`${item.href}/`));
               return (
                 <li key={item.href}>
                   <Link

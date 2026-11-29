@@ -25,3 +25,6 @@ prisma/*.db.bak*
 .env
 .env.*
 !.env.example
+
+# Generated local evaluation and release artifacts are not runtime inputs.
+exports

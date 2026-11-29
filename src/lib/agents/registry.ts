@@ -60,6 +60,18 @@ export const AGENTS: AgentDef[] = [
     ["gemma-operations","Operations","Coordinates enrollment, integrity and appeal dependencies.","PBM operations"],
   ].map(([id,name,purpose,owner]):AgentDef=>({id,name,purpose,owner,surface:"Sapphire activity",autonomy:"Act",tools:["inspect-signal","prepare-action","verify-outcome","route-work"],mayNot:["Send real communications or change operational benefits, clinical criteria or payments.","Apply consequential sandbox changes without a recorded review of the exact version."],consequential:["apply-policy","activate-benefit"],incumbent:"No staff-time saving claimed without measurement.",measure:{name:"Work with verified outcomes",target:"Evidence required"}})),
 
+  ...[
+    ["team-coordinator", "Glass Coordinator", "Routes team requests and makes ownership and next steps clear.", "Glass team"],
+    ["team-chief-of-staff", "Chief of Staff", "Turns supplied notes and decisions into briefs and action lists.", "Glass team"],
+    ["team-project-coordinator", "Project Coordinator", "Breaks work into deliverables, dependencies, risks and status.", "Glass team"],
+    ["team-research-briefing", "Research and Briefing", "Synthesizes source material supplied in the conversation.", "Glass team"],
+  ].map(([id,name,purpose,owner]):AgentDef=>({
+    id,name,purpose,owner,surface:"Slack Agent Desk",autonomy:"Act",tools:[],
+    mayNot:["Read Slack conversations unless a person invokes the agent in that conversation.","Claim access to systems or sources that were not connected.","Change files, assign people, send external messages or claim work is complete."],
+    consequential:[],incumbent:"No staff-time saving claimed without measurement.",
+    measure:{name:"Useful responses accepted by the team",target:"Measure in pilot"},
+  })),
+
   {
     id: "pa-intake",
     name: "Prior authorisation intake",

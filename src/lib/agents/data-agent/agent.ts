@@ -153,12 +153,12 @@ export async function answerDataQuestion(opts: {
 
   // Optional narration: restate only figures already present in the template
   // answer / tool summaries. Never a source of new dollars.
-  if (process.env.ANTHROPIC_API_KEY && answer.paragraphs.length > 0 && !answer.handoff) {
+  if (process.env.OPENAI_API_KEY && answer.paragraphs.length > 0 && !answer.handoff) {
     const toolDigest = work
       .filter((w) => w.summary)
       .map((w) => `${w.tool}: ${w.summary}`)
       .join("\n");
-    const thought = await judge({
+    const thought = await judge({agentId: "data-agent",
       system: `You narrate Sapphire PBM analytics for a plan sponsor.
 Rules:
 - Use ONLY figures that already appear in the draft paragraphs or tool summaries below.
@@ -214,6 +214,6 @@ Rules:
     work,
     autonomy: run.autonomy,
     elapsedMs: Date.now() - started,
-    brain: process.env.ANTHROPIC_API_KEY ? "model" : "deterministic",
+    brain: process.env.OPENAI_API_KEY ? "model" : "deterministic",
   };
 }

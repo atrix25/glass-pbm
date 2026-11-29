@@ -194,7 +194,7 @@ export async function runPlanDesign(opts: {
     return null;
   }
 
-  const chosen = await judge({
+  const chosen = await judge({agentId: "plan-design",
     system:
       "You are advising a self-funded employer on pharmacy benefit design. You may only recommend acting on a product where the trend is concentrated enough that a change would matter. You never claim a saving you have not measured.",
     prompt: [

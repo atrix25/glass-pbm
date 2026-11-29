@@ -11,14 +11,15 @@
  * come back from tools that read the book, and the invariant suite checks that
  * the numbers an agent reports match the numbers the tools returned.
  *
- * The brain is pluggable for a practical reason. The deployed demo has no API
- * key, and an agent surface that goes blank without a network call is not a
+ * The brain is pluggable for a practical reason. When a key or budget is unavailable, an agent surface that goes blank is not a
  * demonstration of anything. So each agent supplies a scripted planner that
  * produces the same shape as the model would, and every step records which one
  * actually ran. Nothing in the UI pretends a scripted step was a model step.
  */
 
 import { z } from "zod";
+import { MODEL, MAX_OUTPUT_TOKENS } from "@/lib/model-budget/policy";
+import { budgetedTransport } from "@/lib/model-budget/transport";
 
 export type BrainKind = "model" | "deterministic";
 
@@ -34,6 +35,9 @@ export interface Thought<T> {
   model: string | null;
   usage: BrainUsage;
   elapsedMs: number;
+  fallbackReason?: string;
+  budgetBlocked?: boolean;
+  reservationId?: string;
 }
 
 const NO_USAGE: BrainUsage = {
@@ -42,17 +46,8 @@ const NO_USAGE: BrainUsage = {
   costMillicents: 0,
 };
 
-/**
- * Sonnet list price, in millicents per token, at the time of writing. The
- * operations page reports what the runs cost; a number that is roughly right
- * and openly sourced is more useful than no number.
- */
-const RATE_IN = 0.3;
-const RATE_OUT = 1.5;
-const MODEL = "claude-sonnet-4-5";
-
 export function modelAvailable(): boolean {
-  return Boolean(process.env.ANTHROPIC_API_KEY);
+  return Boolean(process.env.OPENAI_API_KEY);
 }
 
 export function brainLabel(): string {
@@ -70,6 +65,7 @@ export function brainLabel(): string {
  */
 export async function judge<T>(opts: {
   system: string;
+  agentId: string;
   timeoutMs?: number;
   prompt: string;
   schema: z.ZodType<T>;
@@ -88,31 +84,32 @@ export async function judge<T>(opts: {
     };
   }
 
+  const budget = budgetedTransport(opts.agentId);
   try {
-    // Imported lazily so the deployed build, which has no key and never takes
-    // this path, does not pay to load the provider.
+    // Load the provider only when a model judgement is requested.
     const { generateObject } = await import("ai");
-    const { anthropic } = await import("@ai-sdk/anthropic");
+    const { createOpenAI } = await import("@ai-sdk/openai");
+    const openai = createOpenAI({ fetch: budget.fetch });
     const res = await generateObject({
-      model: anthropic(MODEL),
+      model: openai(MODEL),
       system: opts.system,
       prompt: opts.prompt,
       schema: opts.schema as z.ZodType<T> & z.ZodTypeAny,
-      temperature: 0,
-      ...(opts.timeoutMs ? {abortSignal:AbortSignal.timeout(opts.timeoutMs),maxRetries:0} : {}),
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      maxRetries: 0,
+      abortSignal: AbortSignal.timeout(Math.min(opts.timeoutMs ?? 45000, 60000)),
     });
     const inputTokens = res.usage?.inputTokens ?? 0;
     const outputTokens = res.usage?.outputTokens ?? 0;
     return {
       value: res.object as T,
       brain: "model",
+      reservationId: budget.report.reservationId,
       model: MODEL,
       usage: {
         inputTokens,
         outputTokens,
-        costMillicents: Math.round(
-          inputTokens * RATE_IN + outputTokens * RATE_OUT,
-        ),
+        costMillicents: Math.ceil((budget.report.accountedMicros ?? 0) / 10),
       },
       elapsedMs: Date.now() - started,
     };
@@ -124,7 +121,10 @@ export async function judge<T>(opts: {
       value,
       brain: "deterministic",
       model: null,
-      usage: NO_USAGE,
+      usage: { inputTokens: budget.report.inputTokens ?? 0, outputTokens: budget.report.outputTokens ?? 0, costMillicents: Math.ceil((budget.report.accountedMicros ?? 0) / 10) },
+      budgetBlocked: budget.report.blocked,
+      fallbackReason: budget.report.reason ?? "Model response unavailable or failed schema validation.",
+      reservationId: budget.report.reservationId,
       elapsedMs: Date.now() - started,
     };
   }

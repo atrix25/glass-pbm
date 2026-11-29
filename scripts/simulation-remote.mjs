@@ -1,0 +1,11 @@
+#!/usr/bin/env node
+import { spawnSync } from 'node:child_process';
+const args=process.argv.slice(2);
+const allowed=new Set(['init','seed','enable','pause','status','detail','retry','tick','inspect']);
+if(!allowed.has(args[0])||args.some(arg=>!/^[-a-zA-Z0-9_:]+$/.test(arg))){console.error('Usage: node scripts/simulation-remote.mjs init|seed|enable|pause|status|detail ID|retry ID|tick|inspect [--claims 10 --contacts 1]');process.exit(2);}
+// Only base64 crosses the remote command parser. No credentials leave Fly.
+const inspect=`const {prisma}=require('/app/src/lib/db.ts');const {environmentId}=require('/app/src/lib/simulation/store.ts');const {modelBudget}=require('/app/src/lib/model-budget/store.ts');(async()=>{const id=environmentId();const [environment,counts,tasks,conversations,budget]=await Promise.all([prisma.simulationEnvironment.findUnique({where:{id}}),prisma.simulationRecord.groupBy({by:['kind','status','provenance'],where:{environmentId:id},_count:true}),prisma.simulationTask.groupBy({by:['lane','status'],where:{environmentId:id},_count:true}),prisma.simulationRecord.findMany({where:{environmentId:id,kind:'conversation'},orderBy:{occurredAt:'desc'},take:3}),modelBudget.snapshot()]);console.log(JSON.stringify({environment,counts,tasks,conversations:conversations.map(r=>{const d=JSON.parse(r.data);return{id:r.id,status:r.status,messages:d.messages,runs:d.runs,evaluations:d.evaluations};}),budget:{remainingMicros:budget.remainingMicros,pauseReason:budget.pauseReason}},null,2));})().catch(e=>{console.error(e.message);process.exitCode=1;}).finally(()=>prisma.$disconnect());`;
+const code=args[0]==='inspect'?inspect:`const {spawnSync}=require('node:child_process');const result=spawnSync(process.execPath,['--conditions=react-server','--import','tsx','/app/scripts/simulation.ts',...${JSON.stringify(args)}],{stdio:'inherit',cwd:'/app'});process.exitCode=result.status??1;`;
+const encoded=Buffer.from(code).toString('base64');
+const command=`node --conditions=react-server --import tsx -e 'eval(Buffer.from("${encoded}","base64").toString())'`;
+const result=spawnSync('flyctl',['ssh','console','-a','glass-pbm-demo','-g','worker','-C',command],{stdio:'inherit'});process.exitCode=result.status??1;

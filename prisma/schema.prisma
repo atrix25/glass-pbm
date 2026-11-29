@@ -1980,6 +1980,75 @@ model Job {
 
   @@index([status, createdAt])
   @@index([type, status])
+  availableAt DateTime @default(now())
+  @@index([status, availableAt])
+}
+
+/// Isolated synthetic operations and the engineering backlog. Never writes the reference book.
+model WorkforceControl {
+  id String @id
+  enabled Boolean @default(false)
+  claimsPerDay Int @default(120)
+  lastDay String?
+  heartbeatAt DateTime?
+  updatedAt DateTime @updatedAt
+}
+
+model WorkforceItem {
+  id String @id @default(cuid())
+  scope String
+  dedupeKey String @unique
+  kind String
+  capability String
+  title String
+  description String
+  owner String
+  status String @default("queued")
+  stage String?
+  nextStep String?
+  pullRequestUrl String?
+  priority Int @default(2)
+  question String?
+  answer String?
+  evidence String @default("[]")
+  revision Int @default(0)
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  events WorkforceEvent[]
+  slackThreads WorkforceSlackThread[]
+  journey WorkforceJourney?
+  serviceSession WorkforceServiceSession?
+  @@index([scope, status, priority])
+}
+
+model WorkforceEvent {
+  id String @id @default(cuid())
+  itemId String
+  item WorkforceItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  actor String
+  message String
+  snapshot String @default("{}")
+  deliveries WorkforceSlackDelivery[]
+  createdAt DateTime @default(now())
+  @@index([itemId, createdAt])
+}
+
+model WorkforceDay {
+  id String @id
+  scope String
+  day String
+  summary String
+  events String
+  createdAt DateTime @default(now())
+  @@unique([scope, day])
+}
+
+model WorkforceMember {
+  id String @id
+  scope String
+  state String
+  @@index([scope])
 }
 
 model JobRun {
@@ -1993,6 +2062,30 @@ model JobRun {
   log        String?
 
   @@index([jobId])
+}
+
+/// Verified Slack events awaiting an agent response. Raw event IDs make
+/// Slack's at-least-once delivery idempotent; the event row also anchors the
+/// response and thread context for later review.
+model SlackEvent {
+  eventId      String   @id
+  channelId    String
+  channelType  String   @default("channel")
+  userId       String
+  text         String
+  threadTs     String
+  messageTs    String?
+  replyTs      String?
+  deliveryError String?
+  responseLeaseUntil DateTime?
+  responseLeaseToken String?
+  status       String   @default("queued") // queued | processing | sent | failed | ignored
+  replyText    String?
+  createdAt    DateTime @default(now())
+  processedAt  DateTime?
+
+  @@index([channelId, threadTs, createdAt])
+  @@index([status, createdAt])
 }
 
 /// Browser copy overrides — durable across deploys (replaces content/*.json on disk).
@@ -2368,4 +2461,236 @@ model SapphirePlanStudyEvent {
   data String
   createdAt DateTime @default(now())
   @@index([studyId, createdAt])
+}
+
+// One deployment-wide allowance, shared by every tenant, process and agent.
+model ModelBudgetControl {
+  id             String @id
+  enabledFromDay String
+  haltedReason   String?
+  updatedAt      DateTime @updatedAt
+}
+
+model ModelBudgetDay {
+  id             String @id
+  budgetId       String
+  day            String
+  accountedMicros Int @default(0)
+  @@unique([budgetId, day])
+}
+
+model ModelBudgetReservation {
+  id              String @id @default(cuid())
+  budgetId        String
+  day             String
+  agentId         String
+  model           String
+  priceVersion    String
+  reservedMicros  Int
+  accountedMicros Int?
+  inputTokens     Int?
+  outputTokens    Int?
+  status          String @default("pending")
+  note            String?
+  createdAt       DateTime @default(now())
+  settledAt       DateTime?
+  @@index([budgetId, status])
+  @@index([budgetId, day])
+}
+
+
+model WorkforceSlackSubscription {
+  id String @id @default(cuid())
+  scope String
+  channelId String
+  userId String
+  enabled Boolean @default(true)
+  nextSendAt DateTime @default(now())
+  createdAt DateTime @default(now())
+  threads WorkforceSlackThread[]
+  @@unique([scope, channelId, userId])
+}
+model WorkforceSlackThread {
+  id String @id @default(cuid())
+  subscriptionId String
+  subscription WorkforceSlackSubscription @relation(fields:[subscriptionId],references:[id],onDelete:Cascade)
+  itemId String
+  item WorkforceItem @relation(fields:[itemId],references:[id],onDelete:Cascade)
+  rootTs String?
+  questionRevision Int?
+  questionTs String?
+  deliveries WorkforceSlackDelivery[]
+  @@unique([subscriptionId, itemId])
+}
+model WorkforceSlackDelivery {
+  id String @id @default(cuid())
+  eventId String
+  event WorkforceEvent @relation(fields:[eventId],references:[id],onDelete:Cascade)
+  threadId String
+  thread WorkforceSlackThread @relation(fields:[threadId],references:[id],onDelete:Cascade)
+  status String @default("pending")
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  leaseUntil DateTime?
+  slackTs String?
+  error String?
+  createdAt DateTime @default(now())
+  @@unique([eventId, threadId])
+  @@index([status, availableAt])
+}
+model WorkforceSlackReceipt {
+  eventId String @id
+  userId String
+  response String
+  createdAt DateTime @default(now())
+}
+model WorkforceJourney {
+  id String @id
+  scope String
+  day String
+  itemId String @unique
+  item WorkforceItem @relation(fields:[itemId],references:[id],onDelete:Cascade)
+  stage String @default("created")
+  revision Int @default(0)
+  memberId String
+  source String
+  verification String?
+  enrollment WorkforceEnrollment?
+  serviceCase WorkforceServiceCase?
+  claims WorkforceClaim[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([scope, day])
+}
+model WorkforceEnrollment {
+  journeyId String @id
+  journey WorkforceJourney @relation(fields:[journeyId],references:[id],onDelete:Cascade)
+  memberId String
+  effectiveDay String
+  version Int @default(0)
+  oopCents Int @default(0)
+  correctionEvidence String?
+}
+model WorkforceServiceCase {
+  journeyId String @id
+  journey WorkforceJourney @relation(fields:[journeyId],references:[id],onDelete:Cascade)
+  status String
+  transcript String
+  investigation String?
+  resolvedClaimId String?
+  closedAt DateTime?
+}
+model WorkforceClaim {
+  id String @id
+  journeyId String
+  journey WorkforceJourney @relation(fields:[journeyId],references:[id],onDelete:Cascade)
+  attempt Int
+  outcome String
+  enrollmentVersion Int
+  createdAt DateTime @default(now())
+  entries WorkforceLedgerEntry[]
+  @@unique([journeyId, attempt])
+}
+model WorkforceLedgerEntry {
+  id String @id
+  claimId String
+  claim WorkforceClaim @relation(fields:[claimId],references:[id],onDelete:Cascade)
+  account String
+  amountCents Int
+  @@unique([claimId, account])
+}
+
+
+model WorkforceServiceSession {
+  id String @id
+  scope String
+  contactId String
+  day String
+  itemId String @unique
+  item WorkforceItem @relation(fields:[itemId],references:[id],onDelete:Cascade)
+  notify Boolean @default(false)
+  scenario String
+  facts String
+  transcript String
+  receipts String @default("[]")
+  runs String @default("[]")
+  status String @default("queued")
+  phase String @default("plan")
+  turn Int @default(0)
+  plan String?
+  outcome String @default("open")
+  error String?
+  leaseToken String?
+  leaseUntil DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([scope,contactId])
+  @@index([scope,day,status])
+}
+
+// Isolated, versioned synthetic business. Never writes the reference book.
+model SimulationEnvironment {
+  id String @id
+  scope String @unique
+  version Int @default(1)
+  enabled Boolean @default(false)
+  claimsPerMinute Int @default(10)
+  contactsPerMinute Int @default(1)
+  cursor DateTime?
+  heartbeatAt DateTime?
+  seedThrough Int @default(0)
+  createdAt DateTime @default(now())
+  records SimulationRecord[]
+  events SimulationEvent[]
+  tasks SimulationTask[]
+}
+model SimulationRecord {
+  id String @id
+  environmentId String
+  environment SimulationEnvironment @relation(fields:[environmentId],references:[id],onDelete:Cascade)
+  kind String
+  parentId String?
+  memberId String?
+  employerId String?
+  status String
+  provenance String
+  occurredAt DateTime
+  dueAt DateTime?
+  revision Int @default(0)
+  data String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@index([environmentId,kind,occurredAt])
+  @@index([environmentId,parentId])
+  @@index([environmentId,memberId,kind])
+  @@index([environmentId,status,dueAt])
+}
+model SimulationEvent {
+  id Int @id @default(autoincrement())
+  environmentId String
+  environment SimulationEnvironment @relation(fields:[environmentId],references:[id],onDelete:Cascade)
+  entityId String
+  kind String
+  actor String
+  occurredAt DateTime
+  data String
+  createdAt DateTime @default(now())
+  @@index([environmentId,id])
+  @@index([environmentId,entityId,id])
+}
+model SimulationTask {
+  id String @id
+  environmentId String
+  environment SimulationEnvironment @relation(fields:[environmentId],references:[id],onDelete:Cascade)
+  entityId String
+  action String
+  lane String @default("business")
+  status String @default("pending")
+  dueAt DateTime
+  attempts Int @default(0)
+  leaseUntil DateTime?
+  leaseToken String?
+  error String?
+  createdAt DateTime @default(now())
+  @@index([environmentId,lane,status,dueAt])
 }

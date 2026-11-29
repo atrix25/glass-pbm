@@ -1,0 +1,19 @@
+import Link from 'next/link';
+import { workforcePageAccess } from '@/lib/workforce/page-access';
+import { reviewQueue } from '@/lib/simulation/journeys';
+export const dynamic='force-dynamic';
+export default async function ReviewsPage({searchParams}:{searchParams:Promise<{before?:string;state?:string}>}){
+ await workforcePageAccess();const {before,state}=await searchParams;
+ const queue=await reviewQueue(before),rows=queue.rows.filter(r=>!state||r.signals.state===state);
+ const reviewed=queue.rows.filter(r=>['accurate','inaccurate'].includes(r.signals.state));
+ const accurate=reviewed.filter(r=>r.signals.state==='accurate').length;
+ return <main className="mx-auto max-w-6xl space-y-6 p-6"><Link href="/simulation" className="text-teal-800 underline">← Live operations</Link>
+ <header><p className="text-xs uppercase tracking-widest text-teal-700">Evidence before conclusions</p><h1 className="mt-2 text-3xl font-semibold">Accuracy review center</h1><p className="mt-3 text-slate-600">Inspect the exact transcript, claim calculation, action receipts, and member journey before recording a verdict. A completed call is not proof of resolution.</p></header>
+ <section className="grid gap-3 md:grid-cols-3">{[['Conversations in this page',queue.rows.length],['Current human reviews',reviewed.length],['Accurate among reviewed',reviewed.length?`${accurate} / ${reviewed.length}`:'Not measured']].map(([label,value])=><div key={label} className="rounded-xl border bg-white p-5"><p className="text-sm text-slate-500">{label}</p><p className="mt-2 text-2xl font-semibold">{value}</p></div>)}</section>
+ <p className="text-xs text-slate-500">Metrics describe only this page of up to 50 conversations, not population accuracy. Reviews of older transcript versions are excluded.</p>
+ <nav aria-label="Review filters" className="flex flex-wrap gap-3">{['','unreviewed','stale','inaccurate','accurate','not_ready'].map(value=><Link key={value} className={`rounded border px-3 py-2 text-sm ${state===value||(!state&&!value)?'bg-teal-800 text-white':'bg-white'}`} href={`/simulation/reviews?${new URLSearchParams({...before?{before}:{},...value?{state:value}:{}})}`}>{value.replaceAll('_',' ')||'All on this page'}</Link>)}</nav>
+ <div className="space-y-4">{rows.map(r=><article key={r.id} className="rounded-xl border bg-white p-5"><div className="flex flex-wrap justify-between gap-3"><h2 className="font-semibold">{r.data.callerType} contact · {r.signals.state.replaceAll('_',' ')}</h2><span className="text-xs text-slate-500">{r.provenance} · {r.occurredAt.toLocaleString('en-US',{timeZone:'America/New_York'})} ET</span></div><p className="mt-2 text-sm">Conversation: {r.status.replaceAll('_',' ')} · Business case: {r.caseStatus.replaceAll('_',' ')} · {r.signals.delivered} delivered replies · {r.signals.withheld} withheld</p><p className="mt-2 text-sm text-slate-600">{r.data.messages.find(m=>m.role==='caller')?.text??'Waiting for the first caller turn.'}</p>{r.signals.guardrails.length>0&&<p className="mt-2 text-sm text-red-700">{r.signals.guardrails.join(' · ')}</p>}<p className="mt-2 text-xs text-slate-500">Recorded model cost ${(r.signals.costMillicents/100000).toFixed(4)} · Human review {r.data.responseReview?.verdict??'not recorded'}</p><div className="mt-4 flex gap-4 text-sm text-teal-800 underline"><Link href={`/simulation/${r.id}`}>Review transcript and evidence</Link>{r.memberId&&<Link href={`/simulation/journeys/${r.memberId}`}>Member journey</Link>}</div></article>)}</div>
+ {!rows.length&&<p className="rounded border p-6">No matching conversations on this page. Choose another filter or continue to older conversations.</p>}
+ <nav className="flex gap-4 text-sm text-teal-800 underline"><Link href="/simulation/reviews">Newest conversations</Link>{queue.nextCursor&&<Link href={`/simulation/reviews?${new URLSearchParams({before:queue.nextCursor,...state?{state}:{}})}`}>Older conversations →</Link>}</nav>
+ </main>;
+}
