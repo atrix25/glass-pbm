@@ -85,6 +85,21 @@ describe('versioned persistent member lifecycle', () => {
     expect(m).toEqual(original);
     expect(run('2026-12-01', [m])).toEqual(run('2026-12-01', [m]));
   });
+  it('does not report a corrupt eligibility or network retry as resolved access', () => {
+    const result = simulateDay('2026-11-25', 64, [], ctx => {
+      const out = adjudicate(ctx);
+      return out.responseStatus === 'P' ? { ...out, patientPayCents: 1 } : out;
+    }, 2);
+    expect(result.summary.retries).toBeGreaterThan(0);
+    expect(result.findings.length).toBeGreaterThan(0);
+    expect(result.summary.resolvedCalls).toBe(0);
+    expect(result.summary.calls).toBe(result.summary.resolvedCalls + result.summary.openCases);
+    expect(result.openCases.filter(c => ['eligibility', 'network'].includes(c.scenario)).every(c => c.reason.includes('failed independent checks'))).toBe(true);
+    expect(result.events.filter(e => e.kind === 'prior_case_outcome')).toEqual([]);
+    expect(result.events.filter(e => e.kind === 'member_followup')).toEqual([]);
+    expect(result.events.filter(e => e.kind === 'ledger_posted')).toEqual([]);
+    expect(result.members.every(m => m.lastFill === undefined)).toBe(true);
+  });
   it('uses termination rejection 69 and refuses an unexpectedly paid coverage response', () => {
     const m = member(); m.lifecycle.coverageEnd = '2026-12-20'; m.lifecycle.reinstatementDay = '2026-12-27';
     const rejected = run('2026-12-20', [m]);

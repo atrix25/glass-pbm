@@ -132,11 +132,12 @@ export function simulateDay(day: string, count: number, existing: MemberState[] 
         emit(journey, 'synthetic_resolution', 'Scripted operations actor', scenario === 'eligibility' ? 'Applied the scenario’s verified enrollment effective date to this isolated retry.' : 'Member selected the scenario’s in-network pharmacy.', { authority: 'Synthetic scenario fixture; no reference enrollment or network record changed.' });
         ctx.eligibility!.effectiveDate = new Date(`${day.slice(0,4)}-01-01T00:00:00Z`); ctx.pharmacy.inNetwork = true;
         out = engine(ctx); summary.retries++; check(out, null);
-        if (out.responseStatus === 'P') { summary.resolvedCalls++; emit(journey, 'member_followup', 'Scripted member actor', 'The pharmacy confirmed a paid retry. Synthetic access issue resolved.'); }
+        if (out.responseStatus === 'P' && (version === 1 || outcomeVerified)) { summary.resolvedCalls++; emit(journey, 'member_followup', 'Scripted member actor', 'The pharmacy confirmed a paid retry. Synthetic access issue resolved.'); }
       }
-      if (out.responseStatus === 'R') {
-        openCases.push({ journey, scenario, member: state.id, reason: out.rejectMessage ?? out.rejectCodes.join(',') });
-        emit(journey, 'case_opened', 'Scenario router', 'Evidence package queued; no clinical decision or benefit override performed.', { scenario, status: 'open' });
+      if (out.responseStatus === 'R' || (version === 2 && !outcomeVerified)) {
+        const reason = version === 2 && !outcomeVerified ? 'Claim outcome failed independent checks; access remains unverified.' : out.rejectMessage ?? out.rejectCodes.join(',');
+        openCases.push({ journey, scenario, member: state.id, reason });
+        emit(journey, 'case_opened', 'Scenario router', 'Evidence package queued; no clinical decision or benefit override performed.', { scenario, status: 'open', ...(version === 2 ? { reason } : {}) });
       }
     }
     if (out.responseStatus === 'P' && (version === 1 || outcomeVerified)) {
