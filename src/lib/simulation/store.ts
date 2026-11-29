@@ -3,11 +3,17 @@ import { prisma } from '@/lib/db';
 import type { Prisma, SimulationRecord } from '@/generated/prisma';
 import { workforceScope } from '@/lib/workforce/scope';
 import { insertItem } from '@/lib/workforce/mutations';
-import { MINUTE, VERSION, minute, type Kind, type Provenance } from './domain';
+import { MINUTE, VERSION, minute, type Claim, type Kind, type Provenance } from './domain';
 export type Tx = Prisma.TransactionClient;
 export const environmentId = () => `${workforceScope()}:continuous-v1`;
 export const key = (environment: string, value: string) => `sim-${createHash('sha256').update(`${environment}:${value}`).digest('hex').slice(0,32)}`;
 export const dataOf = <T>(row: {data:string}): T => JSON.parse(row.data) as T;
+export function hasVerifiedAccess(issue: SimulationRecord, claimRow: SimulationRecord) {
+ if(issue.kind!=='case'||issue.status!=='resolved'||claimRow.kind!=='claim'||claimRow.status!=='access_verified'||issue.environmentId!==claimRow.environmentId||issue.memberId!==claimRow.memberId)return false;
+ const outcome=dataOf<{accessVerified?:boolean;resolvedClaimId?:string}>(issue);
+ const claim=dataOf<Claim>(claimRow);
+ return outcome.accessVerified===true&&outcome.resolvedClaimId===claimRow.id&&claim.accessVerified&&!claim.reversed&&!claim.findings.length&&claim.outcome.responseStatus==='P';
+}
 export async function lock(tx: Tx, environment: string) {
  const row=await tx.simulationEnvironment.update({where:{id:environment},data:{id:environment}});
  if(row.version!==VERSION)throw Error('Unsupported simulation environment version.');
@@ -27,8 +33,9 @@ export async function change(tx: Tx, row: SimulationRecord, status: string, data
  const next=await tx.simulationRecord.update({where:{id:row.id},data:{status,data:JSON.stringify(data),revision:{increment:1}}});
  await event(tx,next,`${row.kind}_${status}`,actor,at,{previousStatus:row.status,status});return next;
 }
+export const taskKey = (row: SimulationRecord, action: string, suffix: string) => key(row.environmentId,`task:${row.id}:${action}:${suffix}`);
 export async function task(tx: Tx, row: SimulationRecord, action: string, dueAt: Date, lane='business', suffix='') {
- const id=key(row.environmentId,`task:${row.id}:${action}:${suffix}`);
+ const id=taskKey(row,action,suffix);
  return tx.simulationTask.upsert({where:{id},create:{id,environmentId:row.environmentId,entityId:row.id,action,lane,dueAt},update:{}});
 }
 export async function qa(tx: Tx, row: SimulationRecord, findings: string[], at: Date) {

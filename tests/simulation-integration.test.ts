@@ -84,6 +84,92 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   const facts=await conversationFacts(contact.id,env);expect(facts.verified).toBe(true);
   detail=await simulationDetail(retry.id);expect(detail?.children.some(c=>c.kind==='journal')).toBe(true);
  });
+ async function startAccessFollowup() {
+  const claim=await submit('eligibility',1,'live');
+  const source=await prisma.$transaction(tx=>createContact(tx,claim,'source-contact',at));
+  await runConversation(at,env,provider);
+  await runConversation(new Date(at.getTime()+5_000),env,provider);
+  const callbackAt=new Date(at.getTime()+100*MINUTE);
+  await advanceClock(callbackAt);
+  const issue=await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.parentId!}});
+  const verifiedClaimId=dataOf<{resolvedClaimId:string}>(issue).resolvedClaimId;
+  const callback=await prisma.simulationRecord.findUniqueOrThrow({where:{id:key(env,`access-callback:${issue.id}:${verifiedClaimId}`)}});
+  return {source,callback,callbackAt,issue,verifiedClaimId};
+ }
+ it('creates one verified update while the original contact is active and preserves its transcript',async()=>{
+  const {source,callback,callbackAt,issue,verifiedClaimId}=await startAccessFollowup();
+  const original=await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}});
+  expect(original.status).toBe('active');
+  expect(dataOf<Conversation>(callback).accessCallback).toEqual({sourceContactId:source.id,verifiedClaimId});
+  // Simulate delivery of a second callback task left by an earlier release.
+  const sourceClaim=await prisma.simulationRecord.findUniqueOrThrow({where:{id:dataOf<Conversation>(source).claimId}});
+  const repeat=await prisma.$transaction(tx=>createContact(tx,sourceClaim,'repeat-after-verification',new Date(callbackAt.getTime()+MINUTE)));
+  await prisma.$transaction(tx=>task(tx,repeat,'callback',callbackAt,'business',verifiedClaimId));
+  await advanceClock(callbackAt);
+  expect(await prisma.simulationRecord.count({where:{environmentId:env,parentId:issue.id,kind:'conversation'}})).toBe(3);
+  const finishing:ConversationProvider={...provider,caller:async()=>thought({message:'Thanks. I am ending this contact.',finished:true,consentRetry:false})};
+  await runConversation(callbackAt,env,finishing);
+  const originalComplete=await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}});
+  const confirm=vi.fn(async({allowedActions,facts}:Parameters<ConversationProvider['agent']>[0])=>{
+   expect(allowedActions).toEqual(['confirm']);
+   expect(facts.find(f=>f.id==='access')?.text).toContain('verify access');
+   return thought({message:'The prescription was filled.',factIds:['access'],action:'confirm' as const});
+  });
+  const caller=vi.fn(provider.caller);
+  await runConversation(new Date(callbackAt.getTime()+5_000),env,{caller,agent:confirm});
+  expect(confirm).toHaveBeenCalledOnce();
+  expect(caller).not.toHaveBeenCalled();
+  const completed=await prisma.simulationRecord.findUniqueOrThrow({where:{id:callback.id}});
+  const update=dataOf<Conversation>(completed);
+  expect(completed.status).toBe('contact_complete');
+  expect(update.messages).toHaveLength(1);
+  expect(update.messages[0].withheld).toBe(false);
+  expect(update.receipts).toMatchObject([{action:'confirm',caseId:issue.id,accessVerified:true}]);
+  expect(update.runs).toMatchObject([{execution:'injected_provider',outputTokens:10}]);
+  expect(await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}})).toEqual(originalComplete);
+ });
+ it.each(['before','during'] as const)('skips delivery when the verified claim reverses %s callback generation',async timing=>{
+  const {callback,callbackAt,issue,verifiedClaimId}=await startAccessFollowup();
+  const finishing:ConversationProvider={...provider,caller:async()=>thought({message:'I need to go.',finished:true,consentRetry:false})};
+  await runConversation(callbackAt,env,finishing);
+  const deliveryAt=new Date(callbackAt.getTime()+5_000);
+  async function reverseAccess() {
+   await prisma.$transaction(async tx=>{
+    await lock(tx,env);
+    const claim=await tx.simulationRecord.findUniqueOrThrow({where:{id:verifiedClaimId}});
+    await reverseClaim(tx,claim,deliveryAt);
+   });
+  }
+  if(timing==='before')await reverseAccess();
+  const agent=vi.fn(async()=>{
+   await reverseAccess();
+   return thought({message:'The prescription was filled.',factIds:['access'],action:'confirm' as const});
+  });
+  await runConversation(deliveryAt,env,{caller:provider.caller,agent});
+  const updated=await prisma.simulationRecord.findUniqueOrThrow({where:{id:callback.id}});
+  expect(updated.status).toBe('callback_obsolete');
+  const data=dataOf<Conversation>(updated);
+  expect(data.messages).toEqual([]);
+  expect(data.receipts).toEqual([]);
+  const calls=timing==='before'?0:1;
+  expect(agent).toHaveBeenCalledTimes(calls);
+  expect(data.runs).toHaveLength(calls);
+  expect((await prisma.simulationRecord.findUniqueOrThrow({where:{id:issue.id}})).status).toBe('open');
+ });
+ it('records when the caller ends the contact before any service reply and leaves the case open',async()=>{
+  const claim=await submit('missing_enrollment',1,'live');
+  const contact=await prisma.$transaction(tx=>createContact(tx,claim,'abandoned-contact',at));
+  const agent=vi.fn(provider.agent);
+  const caller=async()=>thought({message:'I have to go before we can discuss the rejection.',finished:true,consentRetry:false});
+  await runConversation(at,env,{caller,agent});
+  expect(await runConversation(new Date(at.getTime()+MINUTE),env,{caller,agent})).toBe(false);
+  expect(agent).not.toHaveBeenCalled();
+  const persisted=await prisma.simulationRecord.findUniqueOrThrow({where:{id:contact.id}});
+  expect(persisted.status).toBe('contact_complete');
+  expect(dataOf<Conversation>(persisted)).toMatchObject({completionReason:'customer_ended',exchanges:0,receipts:[]});
+  expect(await prisma.simulationEvent.count({where:{entityId:contact.id,kind:'contact_abandoned'}})).toBe(1);
+  expect((await prisma.simulationRecord.findUniqueOrThrow({where:{id:contact.parentId!}})).status).toBe('open');
+ });
  it('retains budget waits while claims keep arriving and hides oracle labels from service facts',async()=>{
   const claim=await submit('pa_approve',1,'live'),contact=await prisma.$transaction(tx=>createContact(tx,claim,'budget-contact',at));
   const blocked:ConversationProvider={...provider,caller:async()=>({...thought({message:'',finished:false,consentRetry:false}),brain:'deterministic',budgetBlocked:true})};

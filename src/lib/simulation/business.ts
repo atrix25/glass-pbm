@@ -1,8 +1,8 @@
 import type { SimulationRecord } from '@/generated/prisma';
 import { determinePA } from '@/lib/pa/engine';
 import type { CriteriaTreeDef } from '@/lib/pa/criteria';
-import { atPlus, DAY, expectedClaim, hydrateContext, verifyClaim, type Claim, type Member, type Provenance } from './domain';
-import { createRecord, change, dataOf, event, key, qa, task, type Tx } from './store';
+import { atPlus, DAY, expectedClaim, hydrateContext, verifyClaim, type Claim, type Conversation, type Member, type Provenance } from './domain';
+import { createRecord, change, dataOf, event, hasVerifiedAccess, key, qa, task, taskKey, type Tx } from './store';
 import { reverseClaim, submitClaim } from './claims';
 import { processFinance } from './finance';
 
@@ -26,11 +26,37 @@ export async function verifyAccess(tx:Tx,row:SimulationRecord,at:Date){
  const root=claim.originalId??row.id;
  const issues=await tx.simulationRecord.findMany({where:{environmentId:row.environmentId,kind:'case',parentId:root}});
  for(const issue of issues){await change(tx,issue,'resolved',{...dataOf<Issue>(issue),resolvedClaimId:row.id,accessVerified:true},at,'Independent access verifier');
-  const conversations=await tx.simulationRecord.findMany({where:{environmentId:row.environmentId,kind:'conversation',parentId:issue.id}});
-  for(const conversation of conversations)await task(tx,conversation,'callback',at,'business',row.id);
+  const conversations=await tx.simulationRecord.findMany({
+   where:{environmentId:row.environmentId,kind:'conversation',parentId:issue.id},
+   orderBy:[{occurredAt:'desc'},{id:'desc'}],
+  });
+  const source=conversations.find(contact=>!dataOf<Conversation>(contact).accessCallback);
+  if(source)await task(tx,source,'callback',at,'business',row.id);
  }
 }
-export async function processBusiness(tx:Tx,row:SimulationRecord,action:string,at:Date){
+async function queueAccessCallback(tx:Tx,source:SimulationRecord,at:Date,taskId?:string){
+ const environment=source.environmentId;
+ const original=dataOf<Conversation>(source);
+ if(original.accessCallback)return;
+ const issue=await tx.simulationRecord.findFirstOrThrow({where:{id:original.caseId,environmentId:environment,kind:'case'}});
+ const claimId=dataOf<Issue>(issue).resolvedClaimId;
+ if(!claimId)return;
+ if(taskId&&taskId!==taskKey(source,'callback',claimId))return;
+ const claim=await tx.simulationRecord.findFirst({where:{id:claimId,environmentId:environment,kind:'claim'}});
+ if(!claim||!hasVerifiedAccess(issue,claim))return;
+ const data:Conversation={
+  claimId:original.claimId,caseId:issue.id,callerType:original.callerType,persona:original.persona,
+  serviceVariant:original.serviceVariant,phase:'agent',exchanges:0,messages:[],receipts:[],runs:[],evaluations:[],
+  accessCallback:{sourceContactId:source.id,verifiedClaimId:claim.id},
+ };
+ const callback=await createRecord(tx,{
+  id:key(environment,`access-callback:${issue.id}:${claim.id}`),environmentId:environment,kind:'conversation',
+  status:'queued',at,provenance:source.provenance as Provenance,parentId:issue.id,
+  memberId:source.memberId!,employerId:source.employerId!,data,
+ });
+ await task(tx,callback,'conversation',at,'ai');
+}
+export async function processBusiness(tx:Tx,row:SimulationRecord,action:string,at:Date,taskId?:string){
  const environment=row.environmentId,provenance=row.provenance as Provenance;
  // A delayed request must not overwrite a later, independently verified retry.
  // Reversals clear accessVerified and therefore still permit investigation.
@@ -40,8 +66,7 @@ export async function processBusiness(tx:Tx,row:SimulationRecord,action:string,a
   const d=issue?dataOf<Issue>(issue):null;
   if(issue?.environmentId===environment&&d?.accessVerified&&d.resolvedClaimId){
    const resolved=await tx.simulationRecord.findUnique({where:{id:d.resolvedClaimId}});
-   const claim=resolved?dataOf<Claim>(resolved):null;
-   if(resolved?.environmentId===environment&&resolved.status==='access_verified'&&claim?.accessVerified&&!claim.reversed&&!claim.findings.length){
+   if(resolved&&hasVerifiedAccess(issue,resolved)){
     await event(tx,row,'obsolete_request_skipped','Business workflow',at,{action,caseId:issue.id,resolvedClaimId:resolved.id,reason:'Access already independently verified.'});
     return;
    }
@@ -51,10 +76,7 @@ export async function processBusiness(tx:Tx,row:SimulationRecord,action:string,a
  if(action==='reverse')return reverseClaim(tx,row,at);
  if(['invoice','collect','remit','rebate','rebate_receive','close_period','resolve_variance'].includes(action))return processFinance(tx,row,action,at);
  if(action==='callback'){
-  const d=dataOf<Record<string,unknown>>(row);
-  if(!['contact_complete','response_withheld'].includes(row.status))return;
-  await change(tx,row,'queued',{...d,phase:'agent',exchanges:0,callback:true},at);
-  return task(tx,row,'conversation',at,'ai',`callback-${row.revision}`);
+  return queueAccessCallback(tx,row,at,taskId);
  }
  if(action==='eligibility_review'){
   const issue=dataOf<Issue>(row),claimRow=await tx.simulationRecord.findUniqueOrThrow({where:{id:issue.claimId}}),claim=dataOf<Claim>(claimRow);
