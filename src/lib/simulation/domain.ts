@@ -27,6 +27,7 @@ export type Message = { role: 'caller' | 'agent'; text: string; at: string; mode
 export type Conversation = {
  claimId: string; caseId: string; callerType: 'member' | 'pharmacy'; persona: string; messages: Message[];
  completionReason?: 'customer_ended' | 'exchange_limit';
+ accessCallback?: { sourceContactId: string; verifiedClaimId: string };
  serviceVariant?: import('./customer-scenarios').ServiceVariant;
  phase: 'caller' | 'agent'; exchanges: number; receipts: Record<string, unknown>[];
  runs: { promptHashes?:{caller:string;service:string};execution?:'live_model'|'injected_provider';elapsedMs?:number;brain?:string;phase: string; model: string | null; inputTokens: number; outputTokens: number; costMillicents: number; reservationId?: string; at: string }[];

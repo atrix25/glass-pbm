@@ -61,7 +61,7 @@ export async function runBusinessTask(now=new Date(),environment=environmentId()
   const row=await tx.simulationRecord.findFirstOrThrow({where:{id:selected.entityId,environmentId:environment}});
   // Seeded replay uses historical business time; createdAt records the actual insertion time.
   const at=row.provenance==='seeded'?selected.dueAt:now;
-  await processBusiness(tx,row,selected.action,at);
+  await processBusiness(tx,row,selected.action,at,selected.id);
   await tx.simulationTask.update({where:{id:selected.id},data:{status:'done',attempts:{increment:1},error:null}});return true;
  },{timeout:30000,maxWait:10000});}catch(error){
   const failed=selected as SimulationTask|null;
