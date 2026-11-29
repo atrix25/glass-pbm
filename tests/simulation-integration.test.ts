@@ -5,7 +5,7 @@ import { configureSimulation, dataOf, environmentId, initializeSimulation, key, 
 import { submitClaim, reverseClaim } from '@/lib/simulation/claims';
 import { processBusiness } from '@/lib/simulation/business';
 import { createContact, runBusinessTask, scheduleSimulation, seedSimulationDay } from '@/lib/simulation/runtime';
-import { ACCESS_CALLBACK_CONFIRMATION, runConversation, conversationFacts, type ConversationProvider } from '@/lib/simulation/conversations';
+import { ACCESS_CALLBACK_CONFIRMATION, conversationPromptHashes, runConversation, conversationFacts, type ConversationProvider } from '@/lib/simulation/conversations';
 import { DAY, MINUTE, type Conversation, type Journal } from '@/lib/simulation/domain';
 import { simulationDetail, simulationEvents, simulationSnapshot } from '@/lib/simulation/queries';
 const at=new Date('2026-11-27T12:00:00Z');
@@ -110,7 +110,8 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   const finishing:ConversationProvider={...provider,caller:async()=>thought({message:'Thanks. I am ending this contact.',finished:true,consentRetry:false})};
   await runConversation(callbackAt,env,finishing);
   const originalComplete=await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}});
-  const confirm=vi.fn(async({allowedActions,facts}:Parameters<ConversationProvider['agent']>[0])=>{
+  const confirm=vi.fn(async({accessCallback,allowedActions,facts}:Parameters<ConversationProvider['agent']>[0])=>{
+   expect(accessCallback).toBe(true);
    expect(allowedActions).toEqual(['confirm']);
    expect(facts.find(f=>f.id==='access')?.text).toContain('verify access');
    return thought({message:ACCESS_CALLBACK_CONFIRMATION,factIds:['access'],action:'confirm' as const});
@@ -125,7 +126,8 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   expect(update.messages).toHaveLength(1);
   expect(update.messages[0].withheld).toBe(false);
   expect(update.receipts).toMatchObject([{action:'confirm',caseId:issue.id,accessVerified:true}]);
-  expect(update.runs).toMatchObject([{execution:'injected_provider',outputTokens:10}]);
+  expect(update.runs).toMatchObject([{execution:'injected_provider',outputTokens:10,promptHashes:conversationPromptHashes(undefined,true)}]);
+  expect(update.runs[0].promptHashes?.service).not.toBe(conversationPromptHashes().service);
   expect(await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}})).toEqual(originalComplete);
  });
  it('withholds an outbound confirmation that does not state and cite the verified outcome',async()=>{
