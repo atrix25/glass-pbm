@@ -5,6 +5,60 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { command, checked, parseQueueOutput, selectTask, fingerprint, validatePublication, verificationPlan } from './core.mjs';
+import { classifyLint } from './lint.mjs';
+import { auditBudget } from './budget-audit.mjs';
+
+test('lint debt is retained only for unchanged files; modified/config/fatal findings block', () => {
+  const report = [{ file: 'old.ts', messages: [{ severity: 2, ruleId: 'prefer-const', line: 3, message: 'Use const.' }] }];
+  assert.equal(classifyLint(report, []).passed, true);
+  assert.equal(classifyLint(report, []).baseline.length, 1);
+  assert.equal(classifyLint(report, ['old.ts']).passed, false);
+  assert.equal(classifyLint(report, [], true).passed, false);
+  assert.equal(classifyLint([{ file: 'old.ts', messages: [{ severity: 2, fatal: true }] }], []).passed, false);
+});
+
+function budgetFixture() {
+  return { capturedAt: '2026-11-27T05:01:00Z',
+    reservations: [{ id: 'r1', day: '2026-11-27', agentId: 'account-operations', model: 'gpt-6.2-sol',
+      priceVersion: 'openai-sol-standard-conservative-2026-11-26', reservedMicros: 91985, accountedMicros: 2950,
+      inputTokens: 320, outputTokens: 135, status: 'settled', createdAt: '2026-11-27T05:00:05Z', settledAt: '2026-11-27T05:00:09Z' }],
+    days: [{ day: '2026-11-27', accountedMicros: 2950 }],
+    briefs: [{ id: 'brief', title: 'Account brief', status: 'review', evidence: [{ detail: JSON.stringify({
+      brain: 'model', model: 'gpt-6.2-sol', reservationId: 'r1', usage: { inputTokens: 320, outputTokens: 135, costMillicents: 295 } }) }] }] };
+}
+
+test('budget audit links actual execution to settled tokens and keeps uncertain holds', () => {
+  const snapshot = budgetFixture();
+  snapshot.reservations.push({ id: 'held', status: 'uncertain', reservedMicros: 50000 });
+  const report = auditBudget(snapshot);
+  assert.equal(report.passed, true);
+  assert.equal(report.firstMeteredBrief.reservationId, 'r1');
+  assert.equal(report.heldMicros, 50000);
+  assert.equal(report.agents['2026-11-27']['account-operations'], 2950);
+});
+
+test('budget audit catches misaccounting, missing days, bad prices and unrelated evidence', () => {
+  for (const mutate of [
+    s => { s.days[0].accountedMicros++; },
+    s => { s.reservations[0].inputTokens++; },
+    s => { s.days = []; },
+    s => { s.reservations[0].priceVersion = 'unknown'; },
+    s => { s.reservations[0].agentId = 'another-agent'; },
+    s => { s.reservations[0].reservedMicros = 1; },
+    s => { s.reservations.push({ ...s.reservations[0] }); },
+  ]) { const snapshot = budgetFixture(); mutate(snapshot); assert.equal(auditBudget(snapshot).passed, false); }
+});
+
+test('budget audit charges a cross-midnight completion to both days exactly once', () => {
+  const snapshot = budgetFixture();
+  snapshot.reservations.push({ ...snapshot.reservations[0], id: 'overnight', day: '2026-11-26',
+    createdAt: '2026-11-27T04:59:59Z', settledAt: '2026-11-27T05:00:01Z' });
+  snapshot.days = [{ day: '2026-11-26', accountedMicros: 2950 }, { day: '2026-11-27', accountedMicros: 5900 }];
+  const report = auditBudget(snapshot);
+  assert.equal(report.passed, true);
+  assert.equal(report.daily['2026-11-26'], 2950);
+  assert.equal(report.daily['2026-11-27'], 5900);
+});
 
 const source = path.dirname(fileURLToPath(import.meta.url));
 
@@ -41,6 +95,7 @@ function fixture(t) {
   put('source.txt', 'baseline\n');
   put('scripts/compound/run.mjs', fs.readFileSync(path.join(source, 'run.mjs')));
   put('scripts/compound/core.mjs', fs.readFileSync(path.join(source, 'core.mjs')));
+  put('scripts/compound/lint.mjs', fs.readFileSync(path.join(source, 'lint.mjs')));
   for (const name of ['scripts/workforce-remote.mjs', 'scripts/service-eval.ts', 'scripts/simulation-eval.ts', '.github/workflows/service-evaluation.yml']) put(name, '// fixture\n');
   put('scripts/workforce.ts', `import fs from 'node:fs';
 const file=process.env.FIXTURE_QUEUE; const item=JSON.parse(fs.readFileSync(file,'utf8')); const action=process.argv[2];
@@ -66,6 +121,12 @@ if(action!=='list')fs.writeFileSync(file,JSON.stringify(item));console.log(JSON.
   return { tmp, root, db, put, git, run, env };
 }
 
+function installLintFixture(worktree) {
+  fs.mkdirSync(path.join(worktree, 'node_modules/eslint/bin'), { recursive: true });
+  fs.writeFileSync(path.join(worktree, 'node_modules/eslint/bin/eslint.js'),
+    "const fs=require('node:fs');const path=require('node:path');fs.writeFileSync(process.argv[process.argv.indexOf('--output-file')+1],JSON.stringify([{filePath:path.join(process.cwd(),'scripts/compound/core.mjs'),messages:[]}]));");
+}
+
 test('dirty preflight never claims work; parallel starts cannot acquire another item', t => {
   const f = fixture(t);
   f.put('source.txt', 'uncommitted user work');
@@ -88,6 +149,7 @@ test('supervised lifecycle creates isolated diff, verifies, reviews and publishe
   const f = fixture(t);
   const started = f.run('start'); assert.equal(started.code, 0, started.stderr);
   const state = JSON.parse(started.stdout), worktree = state.worktree;
+  installLintFixture(worktree);
   fs.mkdirSync(path.join(worktree, 'node_modules/vitest'), { recursive: true });
   fs.writeFileSync(path.join(worktree, 'node_modules/vitest/vitest.mjs'), 'console.log("fixture tests passed");');
   fs.writeFileSync(path.join(worktree, 'source.txt'), 'implemented change\n');
@@ -110,6 +172,7 @@ test('supervised lifecycle creates isolated diff, verifies, reviews and publishe
 test('failed checks and edits after verification cannot publish', t => {
   const f = fixture(t), started = f.run('start'); assert.equal(started.code, 0, started.stderr);
   const { worktree } = JSON.parse(started.stdout);
+  installLintFixture(worktree);
   fs.mkdirSync(path.join(worktree, 'node_modules/vitest'), { recursive: true });
   fs.writeFileSync(path.join(worktree, 'node_modules/vitest/vitest.mjs'), '');
   assert.equal(f.run('verify', [], { FIXTURE_FAIL: '1' }).code, 1);
@@ -141,6 +204,7 @@ test('verification-only work attaches evidence for review without publishing an 
   item.kind = 'verification'; fs.writeFileSync(f.db, JSON.stringify(item));
   const started = f.run('start'); assert.equal(started.code, 0, started.stderr);
   const { worktree } = JSON.parse(started.stdout);
+  installLintFixture(worktree);
   fs.mkdirSync(path.join(worktree, 'node_modules/vitest'), { recursive: true });
   fs.writeFileSync(path.join(worktree, 'node_modules/vitest/vitest.mjs'), '');
   assert.equal(f.run('verify').code, 0);
