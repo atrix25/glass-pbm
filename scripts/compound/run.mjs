@@ -135,7 +135,7 @@ async function main() {
     if (values.profile !== 'integration') { delete env.DATABASE_URL; delete env.SIMULATION_DB_TEST; }
     for (const key of ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY']) delete env[key];
     if (fs.readdirSync(state.worktree).some(name => /^\.env(?:\.|$)/.test(name))) throw Error('Verification worktree must not contain .env files; supply disposable configuration explicitly.');
-    for (const check of verificationPlan(values.profile, state.runDir)) {
+    for (const check of verificationPlan(values.profile, state.runDir, state.baseSha)) {
       alive();
       update('in_progress', `Running ${check.name} for engineering run ${state.id}.`);
       const started = new Date().toISOString();

@@ -52,11 +52,13 @@ export function fingerprint(cwd) {
   return hash.digest('hex');
 }
 
-export function verificationPlan(profile = 'standard', artifactDir) {
+export function verificationPlan(profile = 'standard', artifactDir, baseSha) {
   if (!['standard', 'integration'].includes(profile)) throw Error('Profile must be standard or integration.');
   const checks = [
     ['typecheck', 'npm', ['run', 'typecheck']],
-    ['lint', 'npm', ['run', 'lint']],
+    artifactDir && baseSha
+      ? ['lint-regression', 'node', ['scripts/compound/lint.mjs', '--base', baseSha, '--output', `${artifactDir}/lint-regression.json`]]
+      : ['lint', 'npm', ['run', 'lint']],
     ['service-tests', 'node', ['node_modules/vitest/vitest.mjs', 'run', 'tests/member-service-evaluation.test.ts', 'tests/workforce-service-agent.test.ts', 'tests/simulation-domain.test.ts', '--reporter=default']],
     ['service-eval', 'npm', ['run', 'service:eval', ...(artifactDir ? ['--', '--output', `${artifactDir}/service-evaluation.json`] : [])]],
     ['simulation-eval', 'npm', ['run', 'simulation:eval', ...(artifactDir ? ['--', '--output', `${artifactDir}/simulation-evaluation.json`] : [])]],

@@ -79,13 +79,28 @@ or branches. A retry must inspect earlier evidence rather than discard work.
 npm run compound -- verify
 ```
 
-Standard checks are typecheck, lint, focused member-service/workforce/simulation
+Standard checks are typecheck, tracked-source lint regression, focused member-service/workforce/simulation
 tests, the unpaid service regression, the contract fixture evaluation, and build.
 Logs and evaluation JSON stay in the run directory rather than modifying source
 artifacts. Checks stop on the first failure; failures are retained. This baseline
 is not complete coverage: add task-specific tests and browser verification when
 needed, and record them in the review receipt. The full book suite requires its
 own seeded test database and is not run against the live book.
+
+The lint regression check runs ESLint on all tracked code, excluding untracked
+generated clients and output. It blocks every error in changed files and every
+fatal parse error. Lint/dependency/TypeScript configuration changes require all
+source errors to be cleared. Existing errors in unchanged files are retained in
+the run's lint JSON as baseline debt; a successful regression gate does not mean
+the repository has clean full lint. No lint rule is disabled.
+
+For the first-metered-call verification, a read-only production snapshot can be
+checked independently with `node scripts/compound/budget-audit.mjs --input
+SNAPSHOT.json --output REPORT.json`. It checks linked account-brief usage,
+reservation bounds, configured conservative costs, cross-midnight daily totals
+and per-agent accounting. It retains uncertain holds and makes no model or
+database calls. Its pricing version is intentionally fixed to the audited
+November 2026 policy; it is not a provider-invoice reconciliation.
 
 For persisted workflow changes, prepare a disposable local Postgres database
 with a name containing `test`, generate Prisma and apply the test schema, then:
