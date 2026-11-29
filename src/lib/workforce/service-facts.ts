@@ -6,9 +6,10 @@ import type {ServiceFact} from '@/lib/agents/member-service/synthetic';
 
 export type ServiceSource={contactId:string;day:string;scenario:string;memberId:string;memberText:string;facts:ServiceFact[];accessVerified:boolean;eligibleDay?:string;lastFillDay?:string;sourceVersion:number};
 export function serviceSource(day:string,events:WorldEvent[],contactId:string,sourceVersion:number):ServiceSource {
- if(sourceVersion!==1)throw Error('Unsupported synthetic scenario version; no policy assumptions made.');
+ if(sourceVersion!==1&&sourceVersion!==2)throw Error('Unsupported synthetic scenario version; no policy assumptions made.');
  const call=events.find(e=>e.id===contactId&&e.kind==='member_call');if(!call)throw Error('Contact not found.');
  const timeline=events.filter(e=>e.journey===call.journey),received=timeline.find(e=>e.kind==='claim_received'),claim=timeline.find(e=>e.id===call.data.claimEventId&&e.kind==='claim_adjudicated');
+ if(sourceVersion===2&&received?.data.sourceVersion!==2)throw Error('Scenario version 2 contact source snapshot is missing.');
  if(!received||!claim||claim.data.checksPassed!==true)throw Error('Claim evidence is missing or failed its independent checks.');
  const scenario=String(call.data.scenario),memberId=String(received.data.memberId);
  const c=batchContacts(day,events).find(c=>c.id===contactId)!;
@@ -17,6 +18,8 @@ export function serviceSource(day:string,events:WorldEvent[],contactId:string,so
   {id:'outcome',text:`Access outcome before this service interaction: ${c.outcome}. Recorded workflow action: ${c.action}. This is a separate service interaction started after the stored scenario.`},
   {id:'authority',text:'Fictional member and pharmacy only. No clinical approval, benefit override, external phone call, real payment or prescriber notification is authorized.'}
  ],accessVerified:c.outcome==='verified resolved'};
+ const lifecycle=timeline.find(e=>e.kind==='lifecycle_source');
+ if(lifecycle)source.facts.push({id:'lifecycle-source',text:`Recorded fictional coverage and prescription input: ${JSON.stringify(lifecycle.data)}. Future effective dates are not current coverage; a fill gap does not prove medication consumption or clinical nonadherence.`});
  if(scenario==='refill_early'){
   const ctx=syntheticContext(day,{id:memberId,oop:Number(received.data.fixtureOopCents??0)});
   const lastFillDay=addDays(day,-5);ctx.priorFills=[{drugId:ctx.drug.id,dateOfService:new Date(`${lastFillDay}T12:00:00Z`),daysSupply:30,quantityDispensed:30}];
