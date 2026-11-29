@@ -7,4 +7,4 @@ This version has breaking changes — APIs, conventions, and file structure may 
 ## Glass simulation
 
 - Use the authenticated Fly queue for engineering ownership and renew leases with an in-progress update.
-- Verify access against the persisted claim, fill, accumulator and ledger before reporting it. Check spoken claims separately using both uncertainty and false-resolution fixtures. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
+- Verify access against the persisted claim, fill, accumulator and ledger before reporting it. Check transcript claims separately using both uncertainty and false-resolution fixtures. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).

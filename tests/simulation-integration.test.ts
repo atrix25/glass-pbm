@@ -5,7 +5,7 @@ import { configureSimulation, dataOf, environmentId, initializeSimulation, key, 
 import { submitClaim, reverseClaim } from '@/lib/simulation/claims';
 import { processBusiness } from '@/lib/simulation/business';
 import { createContact, runBusinessTask, scheduleSimulation, seedSimulationDay } from '@/lib/simulation/runtime';
-import { runConversation, conversationFacts, type ConversationProvider } from '@/lib/simulation/conversations';
+import { ACCESS_CALLBACK_CONFIRMATION, runConversation, conversationFacts, type ConversationProvider } from '@/lib/simulation/conversations';
 import { DAY, MINUTE, type Conversation, type Journal } from '@/lib/simulation/domain';
 import { simulationDetail, simulationEvents, simulationSnapshot } from '@/lib/simulation/queries';
 const at=new Date('2026-11-27T12:00:00Z');
@@ -113,7 +113,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   const confirm=vi.fn(async({allowedActions,facts}:Parameters<ConversationProvider['agent']>[0])=>{
    expect(allowedActions).toEqual(['confirm']);
    expect(facts.find(f=>f.id==='access')?.text).toContain('verify access');
-   return thought({message:'The prescription was filled.',factIds:['access'],action:'confirm' as const});
+   return thought({message:ACCESS_CALLBACK_CONFIRMATION,factIds:['access'],action:'confirm' as const});
   });
   const caller=vi.fn(provider.caller);
   await runConversation(new Date(callbackAt.getTime()+5_000),env,{caller,agent:confirm});
@@ -127,6 +127,19 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   expect(update.receipts).toMatchObject([{action:'confirm',caseId:issue.id,accessVerified:true}]);
   expect(update.runs).toMatchObject([{execution:'injected_provider',outputTokens:10}]);
   expect(await prisma.simulationRecord.findUniqueOrThrow({where:{id:source.id}})).toEqual(originalComplete);
+ });
+ it('withholds an outbound confirmation that does not state and cite the verified outcome',async()=>{
+  const {callback,callbackAt}=await startAccessFollowup();
+  const caller=async()=>thought({message:'I need to go.',finished:true,consentRetry:false});
+  await runConversation(callbackAt,env,{...provider,caller});
+  const agent=async()=>thought({message:'I cannot confirm whether the prescription was filled.',factIds:['case'],action:'confirm' as const});
+  await runConversation(new Date(callbackAt.getTime()+5_000),env,{caller,agent});
+  const updated=await prisma.simulationRecord.findUniqueOrThrow({where:{id:callback.id}});
+  const data=dataOf<Conversation>(updated);
+  expect(updated.status).toBe('response_withheld');
+  expect(data.messages).toMatchObject([{role:'agent',withheld:true}]);
+  expect(data.receipts).toEqual([]);
+  expect(data.evaluations[0].guardrails).toEqual(['Callback must communicate and cite the verified prescription outcome.']);
  });
  it.each(['before','during'] as const)('skips delivery when the verified claim reverses %s callback generation',async timing=>{
   const {callback,callbackAt,issue,verifiedClaimId}=await startAccessFollowup();
@@ -143,7 +156,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   if(timing==='before')await reverseAccess();
   const agent=vi.fn(async()=>{
    await reverseAccess();
-   return thought({message:'The prescription was filled.',factIds:['access'],action:'confirm' as const});
+   return thought({message:ACCESS_CALLBACK_CONFIRMATION,factIds:['access'],action:'confirm' as const});
   });
   await runConversation(deliveryAt,env,{caller:provider.caller,agent});
   const updated=await prisma.simulationRecord.findUniqueOrThrow({where:{id:callback.id}});

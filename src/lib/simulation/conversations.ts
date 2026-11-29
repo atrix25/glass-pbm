@@ -8,6 +8,7 @@ import { atPlus, MINUTE, type Claim, type Conversation, type Member } from './do
 import { change, dataOf, environmentId, event, hasVerifiedAccess, lock, qa, task } from './store';
 import { claimConversationTask } from './runtime';
 
+export const ACCESS_CALLBACK_CONFIRMATION='The simulated pharmacy records confirm that your prescription was filled.';
 export const callerSchema=z.object({message:z.string().min(1).max(1800),finished:z.boolean(),consentRetry:z.boolean()});
 export const serviceSchema=z.object({message:z.string().min(1).max(2400),factIds:z.array(z.string()).min(1).max(12),action:z.enum(['explain','ask','request_review','request_pa','request_appeal','schedule_retry','confirm'])});
 export type CallerReply=z.infer<typeof callerSchema>;
@@ -62,7 +63,9 @@ export async function conversationFacts(id:string,environment=environmentId()){
   if(!verified&&conversation.consentRetry)allowed.push('schedule_retry');
  }
  if(conversation.accessCallback){
-  facts.push({id:'callback',text:'This is a synthetic outbound status update about verified access for an earlier contact.'});
+  facts.push({id:'callback',text:verified
+   ?`Required outbound update for the earlier contact: begin with "${ACCESS_CALLBACK_CONFIRMATION}" and cite the access fact.`
+   :'The outcome for this outbound update is no longer verified.'});
   return {row,conversation,issue,claimRow,claim,facts,allowed:verified?['confirm' as const]:[],verified};
  }
  return {row,conversation,issue,claimRow,claim,facts,allowed,verified};
@@ -118,6 +121,9 @@ export async function runConversation(now=new Date(),environment=environmentId()
    }else{
     const reply=serviceSchema.parse(decision.value);
     const errors=validateAgentReply(reply,snapshot.facts,snapshot.verified,snapshot.allowed);
+    if(state.accessCallback&&(!reply.factIds.includes('access')||!reply.message.trimStart().startsWith(ACCESS_CALLBACK_CONFIRMATION))){
+     errors.push('Callback must communicate and cite the verified prescription outcome.');
+    }
     if(freshClaim.revision!==snapshot.claimRow.revision||freshIssue.revision!==snapshot.issue.revision)errors.push('Business evidence changed during response generation. Re-read before delivering.');
     state.messages.push({role:'agent',text:reply.message,at:completed.toISOString(),model:decision.model??'unknown',facts:reply.factIds,withheld:errors.length>0});
     state.evaluations.push({at:completed.toISOString(),guardrails:errors,action:reply.action,businessResolved:snapshot.verified,semanticReview:'required',facts:snapshot.facts,allowedActions:snapshot.allowed,claimRevision:snapshot.claimRow.revision,caseRevision:snapshot.issue.revision});
