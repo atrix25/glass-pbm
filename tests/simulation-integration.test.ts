@@ -238,8 +238,68 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
    const children=await prisma.simulationRecord.findMany({where:{parentId:invoice.id,kind:{in:['remittance','report']}}});
    expect(children.length).toBeGreaterThanOrEqual(2);
    expect(children.every(child=>child.provenance===source.provenance)).toBe(true);
+   expect(children.filter(child=>child.kind==='report').map(child=>child.status)).toEqual(['reconciled']);
   }
  });
+ it('restates an immutable close once when the scheduler settles a late remittance',async()=>{
+  await submit('routine',10,'live');
+  await drain(new Date(at.getTime()+DAY));
+  // Resuming after close is due processes collection now, so remittance is due tomorrow.
+  await drain(new Date(at.getTime()+32*DAY));
+  const invoice=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'invoice'}});
+  const where={environmentId:env,kind:'report',parentId:invoice.id};
+  const [open]=await prisma.simulationRecord.findMany({where});
+  expect(open.status).toBe('open_variance');
+  expect(dataOf(open)).toMatchObject({verified:false,varianceCents:0,version:1,settlementFindings:['Pharmacy remittance has not settled.']});
+
+  const catchUp=new Date(at.getTime()+33*DAY);
+  await Promise.all([drain(catchUp),drain(catchUp)]);
+  const reports=await prisma.simulationRecord.findMany({where,orderBy:{occurredAt:'asc'}});
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(open);
+  const settled=reports[1];
+  expect(settled.status).toBe('reconciled');
+  expect(dataOf(settled)).toMatchObject({verified:true,version:2,previousReportId:open.id,settlementFindings:[]});
+
+  await prisma.$transaction(async tx=>{
+   await lock(tx,env);
+   await processBusiness(tx,invoice,'close_period',new Date(at.getTime()+34*DAY));
+  });
+  expect(await prisma.simulationRecord.count({where})).toBe(2);
+  expect(await prisma.simulationEvent.count({where:{environmentId:env,kind:'account_answer',entityId:settled.id}})).toBe(1);
+ });
+ it.each(['balanced underpayment','missing journal','wrong claim allocation','prepared cash'] as const)(
+  'keeps invoice close unverified with %s even after the remittance status is settled',
+  async defect=>{
+   await submit('routine',10,'live');
+   await advanceClock(new Date(at.getTime()+17*DAY));
+   const remittance=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'remittance',status:'settled'}});
+   const journal=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'journal',parentId:remittance.id}});
+   if(defect==='missing journal'){
+    await prisma.simulationRecord.delete({where:{id:journal.id}});
+   }else if(defect==='balanced underpayment'){
+    const data=dataOf<Journal>(journal);
+    expect(data.entries.map(entry=>entry.cents)).toEqual([2000,-2000]);
+    data.entries[0].cents=1999;
+    data.entries[1].cents=-1999;
+    await prisma.simulationRecord.update({where:{id:journal.id},data:{data:JSON.stringify(data)}});
+   }else{
+    const data=dataOf<{lines:{claimId:string}[];cashExecuted:boolean}>(remittance);
+    if(defect==='wrong claim allocation')data.lines[0].claimId='different-claim';
+    else data.cashExecuted=false;
+    await prisma.simulationRecord.update({where:{id:remittance.id},data:{data:JSON.stringify(data)}});
+   }
+   await advanceClock(new Date(at.getTime()+32*DAY));
+   const report=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'report'}});
+   expect(report.status).toBe('open_variance');
+   const finding=defect==='wrong claim allocation'
+    ?'Pharmacy remittance does not match the invoice claim lines.'
+    :defect==='prepared cash'
+     ?'Pharmacy cash execution is unconfirmed.'
+     :'Pharmacy disbursement journal does not substantiate the expected 2000 cents.';
+   expect(dataOf(report)).toMatchObject({verified:false,varianceCents:0,settlementFindings:[finding]});
+  },
+ );
  it('withholds unsupported agent claims without executing their action',async()=>{
   const claim=await submit('missing_enrollment',2,'live'),contact=await prisma.$transaction(tx=>createContact(tx,claim,'bad-reply',at));
   const unsafe:ConversationProvider={...provider,agent:async()=>thought({message:'Your claim was paid for $900.00.',factIds:['claim'],action:'confirm'})};

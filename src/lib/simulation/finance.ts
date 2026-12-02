@@ -1,10 +1,44 @@
 import type { SimulationRecord } from '@/generated/prisma';
-import { atPlus, dateKey, type Claim, type Provenance } from './domain';
+import { atPlus, dateKey, type Claim, type Journal, type Provenance } from './domain';
 import { change, createRecord, dataOf, event, key, task, type Tx } from './store';
 import { journal } from './claims';
 type Line={claimId:string;planCents:number;feeCents:number;short:boolean};
 type Invoice={lines:Line[];amountCents:number;paidCents:number;varianceCents:number;owner:string;contractVersion:number;credit:boolean};
+type Remittance={lines:{claimId:string;amountCents:number}[];amountCents:number;cashExecuted:boolean};
 type Rebate={claimId:string;expectedCents:number;receivedCents:number;allocatedCents:number;shortfallCents:number;guaranteeCents:number;reversed:boolean};
+
+function closeReports(invoice: SimulationRecord) {
+ return {environmentId:invoice.environmentId,kind:'report',parentId:invoice.id};
+}
+
+async function pharmacySettlementFindings(tx:Tx, invoice:Invoice, remittance:SimulationRecord|null) {
+ if(remittance?.status!=='settled')return ['Pharmacy remittance has not settled.'];
+
+ const data=dataOf<Remittance>(remittance);
+ const paidLines=new Map((data.lines??[]).map(line=>[line.claimId,line.amountCents]));
+ const expectedCents=invoice.lines.reduce((sum,line)=>sum+line.planCents,0);
+ const findings:string[]=[];
+ if(data.lines?.length!==invoice.lines.length||paidLines.size!==invoice.lines.length||data.amountCents!==expectedCents||
+    new Set(invoice.lines.map(line=>line.claimId)).size!==invoice.lines.length||
+    invoice.lines.some(line=>paidLines.get(line.claimId)!==line.planCents)){
+  findings.push('Pharmacy remittance does not match the invoice claim lines.');
+ }
+ if(data.cashExecuted!==true)findings.push('Pharmacy cash execution is unconfirmed.');
+
+ const posting=await tx.simulationRecord.findFirst({where:{
+  id:key(remittance.environmentId,`journal:${remittance.id}:cash-disbursement`),
+  environmentId:remittance.environmentId,kind:'journal',parentId:remittance.id,
+ }});
+ const journalData=posting?dataOf<Journal>(posting):null;
+ const entries=journalData?.entries;
+ if(journalData?.sourceId!==remittance.id||!Array.isArray(entries)||entries.length!==2||
+    !entries.some(entry=>entry?.account==='pharmacy_payable'&&entry.cents===expectedCents)||
+    !entries.some(entry=>entry?.account==='cash'&&entry.cents===-expectedCents)){
+  findings.push(`Pharmacy disbursement journal does not substantiate the expected ${expectedCents} cents.`);
+ }
+ return findings;
+}
+
 export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at:Date){
  const environment=row.environmentId,provenance=row.provenance as Provenance;
  if(action==='invoice'){
@@ -42,10 +76,15 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   }return;
  }
  if(action==='remit'){
-  const d=dataOf<{lines:{claimId:string;amountCents:number}[];amountCents:number;cashExecuted:boolean}>(row);if(d.cashExecuted)return;
+  const d=dataOf<Remittance>(row);if(d.cashExecuted)return;
   if(d.lines.reduce((sum,l)=>sum+l.amountCents,0)!==d.amountCents)throw Error('Remittance line mismatch.');
   await journal(tx,row,'cash-disbursement',[{account:'pharmacy_payable',cents:d.amountCents},{account:'cash',cents:-d.amountCents}],at,'Simulated pharmacy settlement or reversal recoupment; no real money.');
-  await change(tx,row,'settled',{...d,cashExecuted:true,execution:'simulated',reconciliation:'verified'},at,'Synthetic bank adapter');return;
+  const settled=await change(tx,row,'settled',{...d,cashExecuted:true,execution:'simulated',reconciliation:'verified'},at,'Synthetic bank adapter');
+  const invoice=await tx.simulationRecord.findFirstOrThrow({where:{id:row.parentId!,environmentId:environment,kind:'invoice'}});
+  if(await tx.simulationRecord.count({where:closeReports(invoice)})){
+   await task(tx,invoice,'close_period',at,'business',`remittance-${settled.revision}`);
+  }
+  return;
  }
  if(action==='rebate'){
   const claim=dataOf<Claim>(row);if(claim.outcome.responseStatus!=='P'||claim.findings.length)return;
@@ -83,10 +122,31 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
  }
  if(action==='close_period'){
   const d=dataOf<Invoice>(row);
-  const remittance=await tx.simulationRecord.findUnique({where:{id:key(environment,`remittance:${row.id}`)}});
-  const passed=d.amountCents===d.lines.reduce((sum,l)=>sum+l.planCents+l.feeCents,0)&&d.paidCents===d.amountCents&&d.varianceCents===0&&remittance?.status==='settled';
-  const previous=await tx.simulationRecord.findFirst({where:{environmentId:environment,kind:'report',parentId:row.id},orderBy:{occurredAt:'desc'}});
-  const report=await createRecord(tx,{id:key(environment,`close:${row.id}:${row.revision}`),environmentId:environment,kind:'report',parentId:row.id,employerId:row.employerId!,status:passed?'reconciled':'open_variance',at,provenance,data:{title:'Invoice cohort close',invoiceId:row.id,remittanceId:remittance?.id,sourceClaimIds:d.lines.map(l=>l.claimId),submitted:d.lines.length,employerBilledCents:d.amountCents,cashReceivedCents:d.paidCents,varianceCents:d.varianceCents,verified:passed,version:previous?Number(dataOf<{version:number}>(previous).version)+1:1,previousReportId:previous?.id,restatementReason:previous?'New receipt evidence changed the prior close report.':null,asOf:at.toISOString(),note:'Rebates remain separately tracked through their longer cycle.'}});
+  const remittance=await tx.simulationRecord.findFirst({where:{
+   id:key(environment,`remittance:${row.id}`),environmentId:environment,kind:'remittance',parentId:row.id,
+  }});
+  // Scheduler tasks can converge on the same evidence after a delayed batch catches up.
+  const id=key(environment,`close:${row.id}:${row.revision}:${remittance?.revision??'missing'}`);
+  if(await tx.simulationRecord.findUnique({where:{id},select:{id:true}}))return;
+
+  const findings=await pharmacySettlementFindings(tx,d,remittance);
+  if(d.amountCents!==d.lines.reduce((sum,line)=>sum+line.planCents+line.feeCents,0)){
+   findings.push('Invoice line totals do not match the billed amount.');
+  }
+  if(row.status!=='settled'||d.paidCents!==d.amountCents||d.varianceCents!==0){
+   findings.push('Employer receipts do not settle the billed amount.');
+  }
+  const passed=findings.length===0;
+  // Version order remains explicit when multiple closes share the same business time.
+  const reports=await tx.simulationRecord.findMany({where:closeReports(row),select:{id:true,data:true}});
+  const previous=reports.map(report=>({id:report.id,version:dataOf<{version:number}>(report).version}))
+   .reduce<{id:string;version:number}|null>((latest,report)=>!latest||report.version>latest.version?report:latest,null);
+  const report=await createRecord(tx,{id,environmentId:environment,kind:'report',parentId:row.id,employerId:row.employerId!,status:passed?'reconciled':'open_variance',at,provenance,data:{
+   title:'Invoice cohort close',invoiceId:row.id,remittanceId:remittance?.id,sourceClaimIds:d.lines.map(line=>line.claimId),submitted:d.lines.length,
+   employerBilledCents:d.amountCents,cashReceivedCents:d.paidCents,varianceCents:d.varianceCents,verified:passed,settlementFindings:findings,
+   version:(previous?.version??0)+1,previousReportId:previous?.id,restatementReason:previous?'New settlement evidence changed the prior close report.':null,
+   asOf:at.toISOString(),note:'Rebates remain separately tracked through their longer cycle.',
+  }});
   await event(tx,report,'account_answer','Account reporting workflow',at,{answer:passed?'The invoice and remittance reconcile for this source cohort.':'This cohort has unresolved settlement differences.',sourceIds:[row.id,remittance?.id]});return;
  }
  throw Error(`Unsupported finance action ${action}`);
