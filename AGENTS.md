@@ -9,3 +9,4 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Use the authenticated Fly queue for engineering ownership and renew leases with an in-progress update.
 - Verify access against the persisted claim, fill, accumulator and ledger before reporting it. Check transcript claims separately using both uncertainty and false-resolution fixtures. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 - Complete outbound access callbacks only when the reply affirmatively confirms the outcome and cites current verified access. Recheck access before persisting the confirmation.
+- Before certifying settlement, match signed ledger postings to the source obligation. Restate prior close reports when delayed settlement evidence arrives.
