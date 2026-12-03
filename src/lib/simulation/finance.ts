@@ -15,7 +15,7 @@ function employerReceiptShortfall(invoice:Invoice) {
  return !invoice.credit&&invoice.lines.some(line=>line.short)?Math.min(100,invoice.amountCents):0;
 }
 
-async function employerReceiptEvidence(tx:Tx, invoice:SimulationRecord, data:Invoice) {
+async function employerReceiptEvidence(tx:Tx, invoice:SimulationRecord, data:Invoice, at:Date) {
  const shortfall=employerReceiptShortfall(data);
  const expected=new Map<string,number>();
  const receiptId=(suffix:string)=>key(invoice.environmentId,`journal:${invoice.id}:${suffix}`);
@@ -36,6 +36,10 @@ async function employerReceiptEvidence(tx:Tx, invoice:SimulationRecord, data:Inv
    continue;
   }
   expected.delete(posting.id);
+  if(posting.occurredAt>at){
+   findings.push('Employer receipt journal is dated after the close.');
+   continue;
+  }
   let data:Journal|null;
   try {
    data=dataOf<Journal>(posting);
@@ -179,7 +183,7 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   const id=key(environment,`close:${row.id}:${row.revision}:${remittance?.revision??'missing'}`);
   if(await tx.simulationRecord.findUnique({where:{id},select:{id:true}}))return;
 
-  const employerReceipts=await employerReceiptEvidence(tx,row,d);
+  const employerReceipts=await employerReceiptEvidence(tx,row,d,at);
   const findings=[...await pharmacySettlementFindings(tx,d,remittance),...employerReceipts.findings];
   if(d.amountCents!==d.lines.reduce((sum,line)=>sum+line.planCents+line.feeCents,0)){
    findings.push('Invoice line totals do not match the billed amount.');

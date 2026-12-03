@@ -300,7 +300,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
    expect(dataOf(report)).toMatchObject({verified:false,varianceCents:0,settlementFindings:[finding]});
   },
  );
- it.each(['absent receipt','duplicate receipt','balanced wrong amount','wrong source','malformed JSON','null journal','absent correction'] as const)(
+ it.each(['absent receipt','duplicate receipt','balanced wrong amount','wrong source','malformed JSON','null journal','postdated receipt','absent correction'] as const)(
   'keeps the invoice close open with invalid employer cash evidence (%s)',
   async defect=>{
    await submit(defect==='absent correction'?'short_payment':'routine',10,'live');
@@ -317,6 +317,9 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
    }else if(defect==='duplicate receipt'){
     await prisma.simulationRecord.create({data:{...receipt,id:key(env,`journal:${invoice.id}:bank-redelivery`)}});
     finding='Unexpected employer receipt journal for the invoice.';
+   }else if(defect==='postdated receipt'){
+    await prisma.simulationRecord.update({where:{id:receipt.id},data:{occurredAt:new Date(at.getTime()+40*DAY)}});
+    finding='Employer receipt journal is dated after the close.';
    }else{
     const data=dataOf<Journal>(receipt);
     if(defect==='wrong source')data.sourceId='unrelated-invoice';
