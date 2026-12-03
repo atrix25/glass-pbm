@@ -300,6 +300,84 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
    expect(dataOf(report)).toMatchObject({verified:false,varianceCents:0,settlementFindings:[finding]});
   },
  );
+ it.each(['absent receipt','duplicate receipt','balanced wrong amount','wrong source','malformed JSON','null journal','postdated receipt','absent correction'] as const)(
+  'keeps the invoice close open with invalid employer cash evidence (%s)',
+  async defect=>{
+   await submit(defect==='absent correction'?'short_payment':'routine',10,'live');
+   await advanceClock(new Date(at.getTime()+(defect==='absent correction'?49:17)*DAY));
+   if(defect==='absent correction'){
+    expect(await runBusinessTask(new Date(at.getTime()+50*DAY),env)).toBe(true);
+   }
+   const invoice=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'invoice',status:'settled'}});
+   const suffix=defect==='absent correction'?'corrected-receipt':'cash-receipt';
+   const receipt=await prisma.simulationRecord.findUniqueOrThrow({where:{id:key(env,`journal:${invoice.id}:${suffix}`)}});
+   let finding='Expected employer receipt journal is missing.';
+   if(defect==='absent receipt'||defect==='absent correction'){
+    await prisma.simulationRecord.delete({where:{id:receipt.id}});
+   }else if(defect==='duplicate receipt'){
+    await prisma.simulationRecord.create({data:{...receipt,id:key(env,`journal:${invoice.id}:bank-redelivery`)}});
+    finding='Unexpected employer receipt journal for the invoice.';
+   }else if(defect==='postdated receipt'){
+    await prisma.simulationRecord.update({where:{id:receipt.id},data:{occurredAt:new Date(at.getTime()+40*DAY)}});
+    finding='Employer receipt journal is dated after the close.';
+   }else{
+    const data=dataOf<Journal>(receipt);
+    if(defect==='wrong source')data.sourceId='unrelated-invoice';
+    if(defect==='balanced wrong amount')data.entries=[{account:'cash',cents:2049},{account:'employer_receivable',cents:-2049}];
+    const payload=defect==='malformed JSON'?'{':defect==='null journal'?'null':JSON.stringify(data);
+    await prisma.simulationRecord.update({where:{id:receipt.id},data:{data:payload}});
+    finding='Employer receipt journal does not substantiate the expected 2050 cents.';
+   }
+
+   await advanceClock(new Date(at.getTime()+(defect==='absent correction'?50:32)*DAY));
+
+   const report=await prisma.simulationRecord.findFirstOrThrow({
+    where:{environmentId:env,kind:'report',parentId:invoice.id},orderBy:{occurredAt:'desc'},
+   });
+   expect(report.status).toBe('open_variance');
+   expect(dataOf(report)).toMatchObject({
+    verified:false,cashReceivedCents:null,invoiceRecordedPaidCents:2050,settlementFindings:[finding],
+   });
+  },
+ );
+ it('uses signed employer receipt evidence for the debit and reversal close',async()=>{
+  await submit('post_invoice_reversal',10,'live');
+  await advanceClock(new Date(at.getTime()+70*DAY));
+  const invoices=await prisma.simulationRecord.findMany({where:{environmentId:env,kind:'invoice'}});
+  expect(invoices).toHaveLength(2);
+  for(const invoice of invoices){
+   const {credit}=dataOf<{credit:boolean}>(invoice);
+   const receiptId=key(env,`journal:${invoice.id}:cash-receipt`);
+   const report=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'report',parentId:invoice.id}});
+   expect(report.status).toBe('reconciled');
+   expect(dataOf(report)).toMatchObject({
+    verified:true,cashReceivedCents:credit?-2050:2050,employerReceiptJournalIds:[receiptId],
+   });
+   await prisma.$transaction(async tx=>{
+    await lock(tx,env);
+    await processBusiness(tx,invoice,'collect',new Date(at.getTime()+71*DAY));
+   });
+   expect(await prisma.simulationRecord.count({where:{environmentId:env,kind:'journal',parentId:invoice.id}})).toBe(1);
+  }
+ });
+ it('uses both posted receipts when a short payment is corrected',async()=>{
+  await submit('short_payment',10,'live');
+  await advanceClock(new Date(at.getTime()+55*DAY));
+  const invoice=await prisma.simulationRecord.findFirstOrThrow({where:{environmentId:env,kind:'invoice',status:'settled'}});
+  const reports=await prisma.simulationRecord.findMany({
+   where:{environmentId:env,kind:'report',parentId:invoice.id},orderBy:{occurredAt:'asc'},
+  });
+  expect(reports).toHaveLength(2);
+  expect(reports[0].status).toBe('open_variance');
+  expect(dataOf(reports[0])).toMatchObject({cashReceivedCents:1950,varianceCents:100});
+  expect(reports[1].status).toBe('reconciled');
+  expect(dataOf(reports[1])).toMatchObject({
+   cashReceivedCents:2050,varianceCents:0,previousReportId:reports[0].id,
+   employerReceiptJournalIds:expect.arrayContaining([
+    key(env,`journal:${invoice.id}:cash-receipt`),key(env,`journal:${invoice.id}:corrected-receipt`),
+   ]),
+  });
+ });
  it('withholds unsupported agent claims without executing their action',async()=>{
   const claim=await submit('missing_enrollment',2,'live'),contact=await prisma.$transaction(tx=>createContact(tx,claim,'bad-reply',at));
   const unsafe:ConversationProvider={...provider,agent:async()=>thought({message:'Your claim was paid for $900.00.',factIds:['claim'],action:'confirm'})};

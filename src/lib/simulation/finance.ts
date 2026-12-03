@@ -11,6 +11,60 @@ function closeReports(invoice: SimulationRecord) {
  return {environmentId:invoice.environmentId,kind:'report',parentId:invoice.id};
 }
 
+function employerReceiptShortfall(invoice:Invoice) {
+ return !invoice.credit&&invoice.lines.some(line=>line.short)?Math.min(100,invoice.amountCents):0;
+}
+
+async function employerReceiptEvidence(tx:Tx, invoice:SimulationRecord, data:Invoice, at:Date) {
+ const shortfall=employerReceiptShortfall(data);
+ const expected=new Map<string,number>();
+ const receiptId=(suffix:string)=>key(invoice.environmentId,`journal:${invoice.id}:${suffix}`);
+ if(invoice.status==='settled'||invoice.status==='short_paid'){
+  expected.set(receiptId('cash-receipt'),data.amountCents-shortfall);
+ }
+ if(invoice.status==='settled'&&shortfall>0)expected.set(receiptId('corrected-receipt'),shortfall);
+
+ const postings=await tx.simulationRecord.findMany({
+  where:{environmentId:invoice.environmentId,kind:'journal',parentId:invoice.id},orderBy:{id:'asc'},
+ });
+ const findings:string[]=[],sourceIds:string[]=[];
+ let cashCents=0;
+ for(const posting of postings){
+  const amount=expected.get(posting.id);
+  if(amount===undefined){
+   findings.push('Unexpected employer receipt journal for the invoice.');
+   continue;
+  }
+  expected.delete(posting.id);
+  if(posting.occurredAt>at){
+   findings.push('Employer receipt journal is dated after the close.');
+   continue;
+  }
+  let data:Journal|null;
+  try {
+   data=dataOf<Journal>(posting);
+  } catch {
+   data=null;
+  }
+  const entries=data?.entries;
+  const cash=Array.isArray(entries)?entries.find(entry=>entry?.account==='cash'):undefined;
+  if(data?.sourceId!==invoice.id||posting.employerId!==invoice.employerId||posting.provenance!==invoice.provenance||
+     posting.status!=='balanced'||!Array.isArray(entries)||entries.length!==2||
+     cash?.cents!==amount||
+     !entries.some(entry=>entry?.account==='employer_receivable'&&entry.cents===-amount)){
+   findings.push(`Employer receipt journal does not substantiate the expected ${amount} cents.`);
+   continue;
+  }
+  cashCents+=cash.cents;
+  sourceIds.push(posting.id);
+ }
+ if(expected.size) findings.push('Expected employer receipt journal is missing.');
+ if(findings.length===0&&cashCents!==data.paidCents){
+  findings.push('Employer receipt journal total does not match the invoice recorded payment.');
+ }
+ return {findings,sourceIds,cashReceivedCents:findings.length===0?cashCents:null};
+}
+
 async function pharmacySettlementFindings(tx:Tx, invoice:Invoice, remittance:SimulationRecord|null) {
  if(remittance?.status!=='settled')return ['Pharmacy remittance has not settled.'];
 
@@ -65,7 +119,7 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   const d=dataOf<Invoice>(row);if(row.status!=='issued')return;
   const expected=d.lines.reduce((sum,line)=>sum+line.planCents+line.feeCents,0);
   if(expected!==d.amountCents)throw Error('Invoice lines do not reconcile to total.');
-  const short=d.credit?0:Math.min(100,d.amountCents,d.lines.some(line=>line.short)?100:0),paid=d.amountCents-short;
+  const short=employerReceiptShortfall(d),paid=d.amountCents-short;
   await journal(tx,row,'cash-receipt',[{account:'cash',cents:paid},{account:'employer_receivable',cents:-paid}],at,d.credit?'Simulated employer refund.':'Simulated employer cash receipt.');
   await change(tx,row,short?'short_paid':'settled',{...d,paidCents:paid,varianceCents:short},at,'Synthetic bank adapter');
   const remittance=await createRecord(tx,{id:key(environment,`remittance:${row.id}`),environmentId:environment,kind:'remittance',parentId:row.id,employerId:row.employerId!,status:'prepared',at,dueAt:atPlus(at,1),provenance,data:{lines:d.lines.map(l=>({claimId:l.claimId,amountCents:l.planCents})),amountCents:d.lines.reduce((sum,l)=>sum+l.planCents,0),cashExecuted:false,credit:d.credit}});
@@ -129,7 +183,8 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   const id=key(environment,`close:${row.id}:${row.revision}:${remittance?.revision??'missing'}`);
   if(await tx.simulationRecord.findUnique({where:{id},select:{id:true}}))return;
 
-  const findings=await pharmacySettlementFindings(tx,d,remittance);
+  const employerReceipts=await employerReceiptEvidence(tx,row,d,at);
+  const findings=[...await pharmacySettlementFindings(tx,d,remittance),...employerReceipts.findings];
   if(d.amountCents!==d.lines.reduce((sum,line)=>sum+line.planCents+line.feeCents,0)){
    findings.push('Invoice line totals do not match the billed amount.');
   }
@@ -143,11 +198,12 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
    .reduce<{id:string;version:number}|null>((latest,report)=>!latest||report.version>latest.version?report:latest,null);
   const report=await createRecord(tx,{id,environmentId:environment,kind:'report',parentId:row.id,employerId:row.employerId!,status:passed?'reconciled':'open_variance',at,provenance,data:{
    title:'Invoice cohort close',invoiceId:row.id,remittanceId:remittance?.id,sourceClaimIds:d.lines.map(line=>line.claimId),submitted:d.lines.length,
-   employerBilledCents:d.amountCents,cashReceivedCents:d.paidCents,varianceCents:d.varianceCents,verified:passed,settlementFindings:findings,
+   employerBilledCents:d.amountCents,invoiceRecordedPaidCents:d.paidCents,cashReceivedCents:employerReceipts.cashReceivedCents,
+   employerReceiptJournalIds:employerReceipts.sourceIds,varianceCents:d.varianceCents,verified:passed,settlementFindings:findings,
    version:(previous?.version??0)+1,previousReportId:previous?.id,restatementReason:previous?'New settlement evidence changed the prior close report.':null,
    asOf:at.toISOString(),note:'Rebates remain separately tracked through their longer cycle.',
   }});
-  await event(tx,report,'account_answer','Account reporting workflow',at,{answer:passed?'The invoice and remittance reconcile for this source cohort.':'This cohort has unresolved settlement differences.',sourceIds:[row.id,remittance?.id]});return;
+  await event(tx,report,'account_answer','Account reporting workflow',at,{answer:passed?'The invoice and remittance reconcile for this source cohort.':'This cohort has unresolved settlement differences.',sourceIds:[row.id,...(remittance?[remittance.id]:[]),...employerReceipts.sourceIds]});return;
  }
  throw Error(`Unsupported finance action ${action}`);
 }
