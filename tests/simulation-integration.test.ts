@@ -1,7 +1,7 @@
 import { memberJourney, reviewQueue } from '@/lib/simulation/journeys';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/db';
-import { configureSimulation, dataOf, environmentId, initializeSimulation, key, lock, task, reviewConversation } from '@/lib/simulation/store';
+import { configureSimulation, dataOf, environmentId, initializeSimulation, key, lock, task, taskKey, reviewConversation } from '@/lib/simulation/store';
 import { submitClaim, reverseClaim } from '@/lib/simulation/claims';
 import { processBusiness } from '@/lib/simulation/business';
 import { createContact, runBusinessTask, scheduleSimulation, seedSimulationDay } from '@/lib/simulation/runtime';
@@ -267,6 +267,88 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   });
   expect(await prisma.simulationRecord.count({where})).toBe(2);
   expect(await prisma.simulationEvent.count({where:{environmentId:env,kind:'account_answer',entityId:settled.id}})).toBe(1);
+ });
+ it('tracks late, missing and duplicate bank arrivals in independent invoice cohorts',async()=>{
+  const routine=await submit('routine',10,'live');
+  const late=await submit('late_employer_receipt',20,'live');
+  const secondLate=await submit('late_employer_receipt',30,'live');
+  const missing=await submit('missing_employer_receipt',40,'live');
+  const duplicate=await submit('duplicate_employer_receipt',50,'live');
+  const seededLate=await submit('late_employer_receipt',60);
+  await advanceClock(new Date(at.getTime()+15*DAY));
+
+  const invoiceFor=async (claimId:string)=>{
+   const claim=await prisma.simulationRecord.findUniqueOrThrow({where:{id:claimId}});
+   const {invoiceId}=dataOf<{invoiceId:string}>(claim);
+   return prisma.simulationRecord.findUniqueOrThrow({where:{id:invoiceId}});
+  };
+  const routineInvoice=await invoiceFor(routine.id);
+  const lateInvoice=await invoiceFor(late.id);
+  const missingInvoice=await invoiceFor(missing.id);
+  const duplicateInvoice=await invoiceFor(duplicate.id);
+  const seededInvoice=await invoiceFor(seededLate.id);
+  expect(new Set([routineInvoice.id,lateInvoice.id,missingInvoice.id,duplicateInvoice.id,seededInvoice.id]).size).toBe(5);
+  expect((await invoiceFor(secondLate.id)).id).toBe(lateInvoice.id);
+  expect(seededInvoice.provenance).toBe('seeded');
+  expect(lateInvoice.provenance).toBe('live');
+  const {amountCents}=dataOf<{amountCents:number}>(lateInvoice);
+  expect(amountCents).toBe(4100);
+
+  const getRemittance=(parentId:string)=>prisma.simulationRecord.findFirstOrThrow({where:{parentId,kind:'remittance'}});
+  const reportsFor=(parentId:string)=>prisma.simulationRecord.findMany({where:{parentId,kind:'report'},orderBy:{occurredAt:'asc'}});
+  const journalsFor=(parentId:string)=>prisma.simulationRecord.findMany({where:{parentId,kind:'journal'}});
+  const varianceFor=(parentId:string)=>prisma.simulationRecord.findFirstOrThrow({where:{parentId,kind:'commitment'}});
+  expect(lateInvoice.status).toBe('payment_overdue');
+  expect(missingInvoice.status).toBe('payment_overdue');
+  expect(await getRemittance(lateInvoice.id)).toMatchObject({status:'prepared'});
+  expect(dataOf(await getRemittance(lateInvoice.id))).toMatchObject({cashExecuted:false});
+  expect(await journalsFor(lateInvoice.id)).toHaveLength(0);
+  expect(await journalsFor(missingInvoice.id)).toHaveLength(0);
+  expect(await varianceFor(lateInvoice.id)).toMatchObject({status:'open'});
+  expect(await varianceFor(missingInvoice.id)).toMatchObject({status:'open'});
+
+  await advanceClock(new Date(at.getTime()+32*DAY));
+  const [open]=await reportsFor(lateInvoice.id);
+  expect(open.status).toBe('open_variance');
+  expect(dataOf(open)).toMatchObject({
+   version:1,verified:false,cashReceivedCents:0,varianceCents:amountCents,
+   employerReceiptJournalIds:[],settlementFindings:['Employer receipts do not settle the billed amount.'],
+  });
+  expect(await getRemittance(lateInvoice.id)).toMatchObject({status:'settled'});
+  expect(await getRemittance(missingInvoice.id)).toMatchObject({status:'settled'});
+  expect(await reportsFor(routineInvoice.id)).toMatchObject([{status:'reconciled'}]);
+  expect(await reportsFor(duplicateInvoice.id)).toMatchObject([{status:'reconciled'}]);
+  const delivery=await prisma.simulationTask.findUniqueOrThrow({where:{id:taskKey(duplicateInvoice,'collect','duplicate-bank-arrival')}});
+  expect(delivery).toMatchObject({status:'done',attempts:1});
+  expect(await journalsFor(duplicateInvoice.id)).toHaveLength(1);
+
+  const lateAt=new Date(at.getTime()+36*DAY);
+  await Promise.all([drain(lateAt),drain(lateAt)]);
+  const [receipt]=await journalsFor(lateInvoice.id);
+  expect(await journalsFor(lateInvoice.id)).toHaveLength(1);
+  expect(receipt.occurredAt).toEqual(lateAt);
+  expect(dataOf<Journal>(receipt).entries).toEqual([
+   {account:'cash',cents:amountCents},{account:'employer_receivable',cents:-amountCents},
+  ]);
+  const reports=await reportsFor(lateInvoice.id);
+  expect(reports).toHaveLength(2);
+  expect(reports[0]).toEqual(open);
+  expect(reports[1].status).toBe('reconciled');
+  expect(dataOf(reports[1])).toMatchObject({
+   version:2,previousReportId:open.id,verified:true,cashReceivedCents:amountCents,
+   employerReceiptJournalIds:[receipt.id],varianceCents:0,settlementFindings:[],
+  });
+  const resolvedVariance=await varianceFor(lateInvoice.id);
+  expect(resolvedVariance.status).toBe('closed');
+  expect(dataOf(resolvedVariance)).toMatchObject({closureEvidence:receipt.id});
+
+  await advanceClock(new Date(at.getTime()+70*DAY));
+  const missingReports=await reportsFor(missingInvoice.id);
+  expect(missingReports).toMatchObject([{status:'open_variance'}]);
+  expect(dataOf(missingReports[0])).toMatchObject({cashReceivedCents:0,varianceCents:2050});
+  expect(await journalsFor(missingInvoice.id)).toHaveLength(0);
+  expect(await varianceFor(missingInvoice.id)).toMatchObject({status:'open'});
+  expect(await journalsFor(duplicateInvoice.id)).toHaveLength(1);
  });
  it.each(['balanced underpayment','missing journal','wrong claim allocation','prepared cash'] as const)(
   'keeps invoice close unverified with %s even after the remittance status is settled',

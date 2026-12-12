@@ -1,9 +1,15 @@
 import type { SimulationRecord } from '@/generated/prisma';
-import { atPlus, dateKey, type Claim, type Journal, type Provenance } from './domain';
+import { atPlus, dateKey, type Claim, type Journal, type Provenance, type Scenario } from './domain';
 import { change, createRecord, dataOf, event, key, task, type Tx } from './store';
 import { journal } from './claims';
 type Line={claimId:string;planCents:number;feeCents:number;short:boolean};
-type Invoice={lines:Line[];amountCents:number;paidCents:number;varianceCents:number;owner:string;contractVersion:number;credit:boolean};
+type ReceiptScenario='late'|'missing'|'duplicate';
+const receiptScenarios:Partial<Record<Scenario,ReceiptScenario>> = {
+ late_employer_receipt:'late',
+ missing_employer_receipt:'missing',
+ duplicate_employer_receipt:'duplicate',
+};
+type Invoice={lines:Line[];amountCents:number;paidCents:number;varianceCents:number;owner:string;contractVersion:number;credit:boolean;receiptScenario?:ReceiptScenario};
 type Remittance={lines:{claimId:string;amountCents:number}[];amountCents:number;cashExecuted:boolean};
 type Rebate={claimId:string;expectedCents:number;receivedCents:number;allocatedCents:number;shortfallCents:number;guaranteeCents:number;reversed:boolean};
 
@@ -101,12 +107,14 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   const credit=claim.reversed;
   if((credit&&claim.creditInvoiceId)||(!credit&&claim.invoiceId))return;
   if(credit&&!claim.invoiceId)return; // Never invoiced: the reversal already netted the obligation to zero.
-  const id=key(environment,`invoice:${provenance}:${row.employerId}:${dateKey(at)}:${credit?'credit':'debit'}`);
+  const receipt=credit?undefined:receiptScenarios[claim.scenario];
+  const cohort=receipt?`debit:${receipt}`:credit?'credit':'debit';
+  const id=key(environment,`invoice:${provenance}:${row.employerId}:${dateKey(at)}:${cohort}`);
   const old=await tx.simulationRecord.findUnique({where:{id}});
   const invoiceId=old&&old.status!=='issued'?key(environment,`adjustment:${row.id}:${credit}`):id;
   const existing=invoiceId===id?old:await tx.simulationRecord.findUnique({where:{id:invoiceId}});
   const line:Line={claimId:row.id,planCents:claim.outcome.planPaidCents*(credit?-1:1),feeCents:credit?-50:50,short:claim.scenario==='short_payment'};
-  const d:Invoice=existing?dataOf<Invoice>(existing):{lines:[],amountCents:0,paidCents:0,varianceCents:0,owner:'Employer receivables',contractVersion:1,credit};
+  const d:Invoice=existing?dataOf<Invoice>(existing):{lines:[],amountCents:0,paidCents:0,varianceCents:0,owner:'Employer receivables',contractVersion:1,credit,...(receipt?{receiptScenario:receipt}:{})};
   if(d.lines.some(l=>l.claimId===row.id))return;
   d.lines.push(line);d.amountCents+=line.planCents+line.feeCents;
   const invoice=existing?await change(tx,existing,'issued',d,at):await createRecord(tx,{id:invoiceId,environmentId:environment,kind:'invoice',employerId:row.employerId!,status:'issued',at,dueAt:atPlus(at,14),provenance,data:d});
@@ -116,16 +124,47 @@ export async function processFinance(tx:Tx,row:SimulationRecord,action:string,at
   await task(tx,invoice,'close_period',atPlus(at,30));return;
  }
  if(action==='collect'){
-  const d=dataOf<Invoice>(row);if(row.status!=='issued')return;
+  const d=dataOf<Invoice>(row);
+  const lateArrival=row.dueAt&&d.receiptScenario==='late'?atPlus(row.dueAt,21):null;
+  const isLateReceipt=row.status==='payment_overdue'&&lateArrival!==null&&at>=lateArrival;
+  if(row.status!=='issued'&&!isLateReceipt)return;
   const expected=d.lines.reduce((sum,line)=>sum+line.planCents+line.feeCents,0);
   if(expected!==d.amountCents)throw Error('Invoice lines do not reconcile to total.');
+  const varianceId=key(environment,`variance:${row.id}`);
+  if(row.status==='issued'){
+   const lines=d.lines.map(line=>({claimId:line.claimId,amountCents:line.planCents}));
+   const remittanceDue=atPlus(at,1);
+   const remittance=await createRecord(tx,{
+    id:key(environment,`remittance:${row.id}`),environmentId:environment,kind:'remittance',
+    parentId:row.id,employerId:row.employerId!,status:'prepared',at,dueAt:remittanceDue,provenance,
+    data:{lines,amountCents:lines.reduce((sum,line)=>sum+line.amountCents,0),cashExecuted:false,credit:d.credit},
+   });
+   await task(tx,remittance,'remit',remittanceDue);
+   if(d.receiptScenario==='late'||d.receiptScenario==='missing'){
+    const overdue=await change(tx,row,'payment_overdue',{...d,varianceCents:d.amountCents},at,'Synthetic bank adapter');
+    await createRecord(tx,{
+     id:varianceId,environmentId:environment,kind:'commitment',parentId:row.id,
+     employerId:row.employerId!,status:'open',at,dueAt:atPlus(at,7),provenance,
+     data:{owner:'Employer receivables',promise:'Trace the overdue employer receipt.',varianceCents:d.amountCents,dependency:row.id},
+    });
+    if(lateArrival)await task(tx,overdue,'collect',lateArrival,'business','late-bank-arrival');
+    return;
+   }
+  }
+
   const short=employerReceiptShortfall(d),paid=d.amountCents-short;
-  await journal(tx,row,'cash-receipt',[{account:'cash',cents:paid},{account:'employer_receivable',cents:-paid}],at,d.credit?'Simulated employer refund.':'Simulated employer cash receipt.');
-  await change(tx,row,short?'short_paid':'settled',{...d,paidCents:paid,varianceCents:short},at,'Synthetic bank adapter');
-  const remittance=await createRecord(tx,{id:key(environment,`remittance:${row.id}`),environmentId:environment,kind:'remittance',parentId:row.id,employerId:row.employerId!,status:'prepared',at,dueAt:atPlus(at,1),provenance,data:{lines:d.lines.map(l=>({claimId:l.claimId,amountCents:l.planCents})),amountCents:d.lines.reduce((sum,l)=>sum+l.planCents,0),cashExecuted:false,credit:d.credit}});
-  await task(tx,remittance,'remit',atPlus(at,1));
+  const receipt=await journal(tx,row,'cash-receipt',[{account:'cash',cents:paid},{account:'employer_receivable',cents:-paid}],at,d.credit?'Simulated employer refund.':'Simulated employer cash receipt.');
+  const invoice=await change(tx,row,short?'short_paid':'settled',{...d,paidCents:paid,varianceCents:short},at,'Synthetic bank adapter');
+  if(isLateReceipt){
+   const variance=await tx.simulationRecord.findUniqueOrThrow({where:{id:varianceId}});
+   await change(tx,variance,'closed',{...dataOf<Record<string,unknown>>(variance),closureEvidence:receipt.id},at);
+   if(await tx.simulationRecord.count({where:closeReports(invoice)})){
+    await task(tx,invoice,'close_period',at,'business',`restated-${invoice.revision}`);
+   }
+  }
+  if(d.receiptScenario==='duplicate')await task(tx,invoice,'collect',atPlus(at,1),'business','duplicate-bank-arrival');
   if(short){
-   const commitment=await createRecord(tx,{id:key(environment,`variance:${row.id}`),environmentId:environment,kind:'commitment',parentId:row.id,employerId:row.employerId!,status:'open',at,dueAt:atPlus(at,7),provenance,data:{owner:'Account manager',promise:'Investigate the employer payment difference and record a corrected receipt.',varianceCents:short,dependency:row.id}});
+   const commitment=await createRecord(tx,{id:varianceId,environmentId:environment,kind:'commitment',parentId:row.id,employerId:row.employerId!,status:'open',at,dueAt:atPlus(at,7),provenance,data:{owner:'Account manager',promise:'Investigate the employer payment difference and record a corrected receipt.',varianceCents:short,dependency:row.id}});
    await task(tx,commitment,'resolve_variance',atPlus(at,35));
   }return;
  }
