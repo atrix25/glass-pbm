@@ -12,6 +12,7 @@ export const scenarios = [
  'eligibility','missing_enrollment','late_feed','retroactive_feed','pa_approve','pa_deny','pa_missing','pa_conflict',
  'appeal_overturn','appeal_upheld','pa_expired','quantity_limit','early_refill','network','excluded','clinical_review',
  'reversal','post_invoice_reversal','rebill','duplicate','short_payment','rebate_shortfall','repeat_contact','urgent_contact',
+ 'late_employer_receipt','missing_employer_receipt','duplicate_employer_receipt',
 ] as const;
 export type Scenario = typeof scenarios[number];
 export type Member = { number: number; name: string; employer: number; personCode: string; oop: number; deductible: number; year: string; enrollment?: { effectiveFrom: string; version: number; missing: boolean; sourceId?: string }; fills: { claimId: string; drugId: string; at: string; days: number }[] };

@@ -32,3 +32,9 @@ repositories and fixture adapters; 54 focused regression tests passed with seven
 skipped; the deterministic service evaluation passed 10/10 and contract
 evaluation passed 32/32. These are local regression results, not a live PR or
 deployment receipt.
+
+## Fly queue transport recovery
+
+When Fly SSH tunnel setup fails, retry the workforce CLI through authenticated Fly Machine Exec on the started worker. This keeps list, claim and in-progress updates on the same live queue. After any ambiguous write, verify the live item's owner, status and revision before renewing or retrying. A failed transport alone cannot establish whether the write took effect.
+
+In engineering run `0df6bda7-5b90-4928-8d74-0cf55634ca41`, `queue-attempt1-reconciled.json` records the live revision after the SSH failure, and `fly-machine-adapter/fly` shows the same workforce CLI invoked through Machine Exec. The December 11 preflight again failed over SSH and passed through that adapter (`compound/learning-2026-12-11/preflight-ssh.json` and `preflight-machine-exec.json` in the Git common directory).
