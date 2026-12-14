@@ -3,62 +3,128 @@ import { nextBudgetDayAt } from '@/lib/model-budget/policy';
 import { z } from 'zod';
 import { judge } from '@/lib/agents/brain';
 import { prisma } from '@/lib/db';
-import { workforceScope, updateWorkforceItem } from './store';
+import { accountTotals, reconcileAccountDay } from './account-evidence';
+import type { updateInput } from './domain';
+import { updateItemInTransaction } from './mutations';
+import { workforceScope } from './scope';
 
-/** A grounded account answer. The independent numeric gate runs after model generation. */
+const draftSchema = accountTotals.extend({
+  answer: z.string().min(1).max(3000),
+  complaintResponse: z.string().min(1).max(3000),
+});
+
+const actionable = (item: { status: string } | null) => item && ['queued', 'in_progress'].includes(item.status);
+
 export async function answerDailyAccountQuestion(day: string) {
   const scope = workforceScope();
   const row = await prisma.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
   const item = await prisma.workforceItem.findUniqueOrThrow({ where: { dedupeKey: `${scope}:account:${day}` } });
   const complaintItem = await prisma.workforceItem.findUnique({ where: { dedupeKey: `${scope}:client-complaint:${day}` } });
   if (item.status === 'done') return { itemId: item.id, alreadyAnswered: true };
-  if (!['queued', 'in_progress'].includes(item.status)) return { itemId: item.id, held: true };
-  const current = await updateWorkforceItem({ id: item.id, revision: item.revision, status: 'in_progress', message: 'Reading the synthetic daily ledger and preparing the account response.' }, 'Account agent');
-  let currentComplaint = complaintItem;
-  if (complaintItem && ['queued', 'in_progress'].includes(complaintItem.status)) {
-    currentComplaint = await updateWorkforceItem({ id: complaintItem.id, revision: complaintItem.revision, status: 'in_progress', message: 'Reconciling the synthetic client complaint against its source claim and the full daily cohort.' }, 'Account agent');
+  if (!actionable(item)) return { itemId: item.id, held: true };
+
+  const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[]) => prisma.$transaction(async tx => {
+    const results = [];
+    for (const update of updates) {
+      if (update) results.push(await updateItemInTransaction(tx, scope, update, 'Account agent'));
+    }
+    return results;
+  }, { timeout: 60000, maxWait: 65000 });
+  const complaintToUpdate = actionable(complaintItem) ? complaintItem : null;
+  const source = reconcileAccountDay(row);
+  const complaintEvents = source.ok && complaintToUpdate ? source.events.filter(event => event.kind === 'client_complaint') : [];
+  const complaint = complaintEvents.length === 1 && complaintEvents[0].journey === day ? complaintEvents[0] : undefined;
+  const timeline = source.ok && complaint && typeof complaint.data.sourceJourney === 'string'
+    ? source.events.filter(event => event.journey === complaint.data.sourceJourney)
+    : [];
+  const linkedComplaint = complaint
+    && typeof complaint.data.scenario === 'string'
+    && timeline.some(event => event.kind === 'case_opened' && event.data.scenario === complaint.data.scenario)
+    && timeline.some(event => event.kind === 'claim_adjudicated' && event.data.status === 'R' && event.data.checksPassed === true);
+  if (!source.ok || (complaintToUpdate && !linkedComplaint)) {
+    const reason = source.ok ? 'The queued complaint has no verified rejected claim and matching open case in its source journey.' : source.reason;
+    const failure = {
+      status: 'failed' as const,
+      message: 'The synthetic batch failed source reconciliation. No account or complaint draft was generated.',
+      evidence: [{ label: 'Source reconciliation failure', detail: JSON.stringify({ source: source.ok ? source.receipt.source : source.source, reason }) }],
+    };
+    await updateDrafts([
+      { id: item.id, revision: item.revision, ...failure },
+      complaintToUpdate && { id: complaintToUpdate.id, revision: complaintToUpdate.revision, ...failure },
+    ]);
+    return { itemId: item.id, numericGatePassed: false, sourceReconciled: false };
   }
-  const summary = JSON.parse(row.summary) as { calls: number; resolvedCalls: number; openCases: number; planPaidCents: number };
-  const events = JSON.parse(row.events) as { id: string; at: string; journey: string; kind: string; actor: string; detail: string; data: Record<string, unknown> }[];
-  const complaint = events.find(event => event.kind === 'client_complaint');
-  const complaintTimeline = complaint ? events.filter(event => event.journey === complaint.data.sourceJourney).map(event => ({
+
+  const [current, currentComplaint] = await updateDrafts([
+    { id: item.id, revision: item.revision, status: 'in_progress', message: 'Preparing a draft from the reconciled synthetic batch.' },
+    complaintToUpdate && { id: complaintToUpdate.id, revision: complaintToUpdate.revision, status: 'in_progress', message: 'Reviewing the synthetic complaint and its representative claim journey.' },
+  ]);
+  const { totals, boundary } = source.receipt;
+  const complaintTimeline = timeline.filter(event =>
+    ['claim_adjudicated', 'member_call', 'synthetic_resolution', 'member_followup', 'case_opened'].includes(event.kind)
+  ).map(event => ({
     id: event.id, kind: event.kind, actor: event.actor, detail: event.detail,
     data: Object.fromEntries(Object.entries(event.data).filter(([key]) => ['status', 'rejectCodes', 'scenario', 'checksPassed', 'claimEventId', 'authority'].includes(key))),
-  })) : [];
-  const schema = z.object({
-    answer: z.string().min(1).max(3000),
-    complaintResponse: z.string().min(1).max(3000),
-    calls: z.number().int(), resolvedCalls: z.number().int(), openCases: z.number().int(), planPaidCents: z.number().int(),
-  });
-  const thought = await judge({agentId: "account-operations",
-    system: 'You are Glass’s synthetic PBM account operations agent. Answer only from the supplied synthetic ledger and source journey. Distinguish contacts, claim attempts, unresolved cases, and unique members; do not equate them. Net plan obligation is not cash paid. Explicitly label all populations synthetic. Do not claim real calls, external notifications, money movement, approval, coverage, or resolution. Do not invent actions, commitments, affected-member counts, or dates. For a client complaint, acknowledge the concern, describe only what the one linked journey proves, state that the full cohort must be reconciled before estimating impact, and give a concise draft response. Return the exact four ledger totals in their structured fields. Both narratives are internal drafts requiring human review; nothing is sent externally.',
-    prompt: `Account question: ${item.description}\nSource day: ${day}\nDaily ledger: ${row.summary}\nSynthetic client complaint: ${complaint?.detail ?? 'No complaint was generated for this day.'}\nRepresentative source journey (not a full affected-member count): ${JSON.stringify(complaintTimeline)}`,
-    timeoutMs: 45000, schema,
-    fallback: () => ({ answer: 'A model-generated account explanation is unavailable. Verified synthetic ledger totals are attached; unresolved scenarios still require a service workflow.', complaintResponse: 'Draft only: We have received this synthetic access concern and are reconciling the linked claim with the full synthetic cohort. The scope and outcome are not yet confirmed.', calls: summary.calls, resolvedCalls: summary.resolvedCalls, openCases: summary.openCases, planPaidCents: summary.planPaidCents }),
+  }));
+  const sourcedAnswer = [
+    `Completed New York synthetic batch on ${day}.`,
+    `Scripted contact episodes: ${totals.calls}. Paid-retry follow-ups recorded by the script: ${totals.resolvedCalls}. Cases opened by this batch: ${totals.openCases}.`,
+    `Net plan obligation in cents after reversals: ${totals.planPaidCents}.`,
+    boundary,
+  ].join('\n');
+  const thought = await judge({ agentId: 'account-operations',
+    system: 'You are Glass’s synthetic PBM account operations agent. Explain the reconciled synthetic batch totals. When the original question asks about affected people or current open cases, explain that the source measures scripted contact episodes and cases opened by this batch. Draft a response to any synthetic complaint using only its representative journey. Do not infer an affected-member count, financial settlement, real contact, approval, coverage, or resolution. Do not invent actions, commitments, deadlines, or planned updates. Keep the narratives internal for human review. Use prose to explain the limits of the evidence and put the four totals only in their structured fields. Copy all four totals exactly.',
+    prompt: `Recorded account question: ${source.question.detail}\nReconciled cohort: ${sourcedAnswer}\nStructured totals: ${JSON.stringify(totals)}\nSynthetic client complaint: ${complaint?.detail ?? 'No complaint was generated for this day.'}\nRepresentative source journey: ${JSON.stringify(complaintTimeline)}`,
+    timeoutMs: 45000, schema: draftSchema,
+    fallback: () => ({
+      answer: 'A model-generated account explanation is unavailable. Refer to the reconciled synthetic batch figures.',
+      complaintResponse: 'Draft only: We received this synthetic access concern. The scope and outcome remain unconfirmed.',
+      ...totals,
+    }),
   });
   if (thought.budgetBlocked) {
-    const message=thought.fallbackReason ?? 'Waiting for model allowance.';
-    await updateWorkforceItem({id:current.id,revision:current.revision,status:'queued',message}, 'Account agent');
-    if (currentComplaint?.status === 'in_progress') await updateWorkforceItem({id:currentComplaint.id,revision:currentComplaint.revision,status:'queued',message}, 'Account agent');
-    throw new DeferredJobError(message,nextBudgetDayAt());
+    const message = thought.fallbackReason ?? 'Waiting for model allowance.';
+    await updateDrafts([
+      { id: current.id, revision: current.revision, status: 'queued', message },
+      currentComplaint && { id: currentComplaint.id, revision: currentComplaint.revision, status: 'queued', message },
+    ]);
+    throw new DeferredJobError(message, nextBudgetDayAt());
   }
-  const matches = (['calls','resolvedCalls','openCases','planPaidCents'] as const).every(key => thought.value[key] === summary[key]);
-  const evidence = [
-    { label: 'Source ledger', detail: `${day}: ${row.summary}` },
-    { label: 'Account response', detail: `${thought.value.answer}\nVerified totals: ${JSON.stringify(summary)}\nNumeric gate: ${matches ? 'passed' : 'FAILED'}. Narrative is a draft requiring review.` },
-    ...(complaint ? [{ label: 'Linked client complaint and source journey', detail: JSON.stringify({ complaint: { id: complaint.id, detail: complaint.detail, scenario: complaint.data.scenario, sourceJourney: complaint.data.sourceJourney }, sourceTimeline: complaintTimeline }) }] : []),
-    ...(complaint ? [{ label: 'Client response draft', detail: `${thought.value.complaintResponse}\n\nDraft only. Human review required. Not sent externally. The linked journey is one representative scenario and does not establish the total affected population or a resolved business outcome.` }] : []),
-    { label: 'Actual execution and usage', detail: JSON.stringify({ brain: thought.brain, model: thought.model, usage: thought.usage, elapsedMs: thought.elapsedMs, fallbackReason: thought.fallbackReason, reservationId: thought.reservationId }) },
-  ];
-  // A fluent model response is not a verified narrative. Keep it available for review.
-  const updated = await updateWorkforceItem({ id: current.id, revision: current.revision, status: matches ? 'review' : 'failed', message: matches ? `Account answer prepared (${thought.brain}); numeric reconciliation passed. Narrative awaiting review.` : 'Account answer failed numeric reconciliation. Do not use this draft.', evidence }, 'Account agent');
-  if (complaint && currentComplaint?.status === 'in_progress') {
-    await updateWorkforceItem({ id: currentComplaint.id, revision: currentComplaint.revision, status: matches ? 'review' : 'failed', message: matches ? `Sourced response draft prepared (${thought.brain}); the complaint remains a synthetic investigation and the draft has not been sent.` : 'Account reconciliation failed; do not send the client response draft.', evidence: [
-      { label: 'Client response draft', detail: `${thought.value.complaintResponse}\n\nHuman review required. Not sent externally.` },
-      { label: 'Source complaint and linked journey', detail: JSON.stringify({ complaint: { id: complaint.id, at: complaint.at, message: complaint.detail, scenario: complaint.data.scenario, sourceJourney: complaint.data.sourceJourney }, timeline: complaintTimeline }) },
-      { label: 'Full-day reconciliation boundary', detail: `Daily ledger: ${JSON.stringify(summary)}. The source is one representative unresolved journey. It does not establish an affected-member count or prove resolution.` },
-      { label: 'Actual execution and usage', detail: JSON.stringify({ brain: thought.brain, model: thought.model, usage: thought.usage, elapsedMs: thought.elapsedMs, fallbackReason: thought.fallbackReason, reservationId: thought.reservationId }) },
-    ] }, 'Account agent');
-  }
-  return { itemId: updated.id, numericGatePassed: matches, brain: thought.brain, usage: thought.usage };
+  const matches = (Object.keys(totals) as (keyof typeof totals)[]).every(key => thought.value[key] === totals[key]);
+  const status = matches ? 'review' : 'failed';
+  const sourceEvidence = { label: 'Account cohort and calculation receipt', detail: JSON.stringify(source.receipt) };
+  const draftNotice = 'Unverified internal draft. Review all narrative claims before use.';
+  const execution = { label: 'Actual execution and usage', detail: JSON.stringify({
+    brain: thought.brain, model: thought.model, usage: thought.usage, elapsedMs: thought.elapsedMs,
+    fallbackReason: thought.fallbackReason, reservationId: thought.reservationId,
+  }) };
+  await updateDrafts([
+    {
+      id: current.id, revision: current.revision, status,
+      message: matches
+        ? `Account figures reconciled from source events. The ${thought.brain} explanation is awaiting review.`
+        : 'The draft failed numeric reconciliation. The deterministic figures remain available for review.',
+      evidence: [
+        sourceEvidence,
+        { label: 'Reconciled batch answer', detail: sourcedAnswer },
+        ...(matches ? [{ label: 'Account response draft', detail: `${draftNotice}\n\n${thought.value.answer}` }] : []),
+        execution,
+      ],
+    },
+    complaint && currentComplaint ? {
+      id: currentComplaint.id, revision: currentComplaint.revision, status,
+      message: matches ? 'Internal complaint draft prepared. The investigation remains open.' : 'Account reconciliation failed. Hold the client response draft.',
+      evidence: [
+        sourceEvidence,
+        ...(matches ? [{ label: 'Client response draft', detail: `${draftNotice}\n\n${thought.value.complaintResponse}` }] : []),
+        { label: 'Source complaint and linked journey', detail: JSON.stringify({
+          complaint: { id: complaint.id, at: complaint.at, message: complaint.detail, scenario: complaint.data.scenario, sourceJourney: complaint.data.sourceJourney },
+          timeline: complaintTimeline,
+          boundary: 'One representative rejection. Affected-member count and resolution remain unverified.',
+        }) },
+        execution,
+      ],
+    } : null,
+  ]);
+  return { itemId: current.id, numericGatePassed: matches, brain: thought.brain, usage: thought.usage };
 }

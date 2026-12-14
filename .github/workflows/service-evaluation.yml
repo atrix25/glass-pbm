@@ -58,6 +58,8 @@ jobs:
       - run: npm run db:generate
       - run: npm run db:push
       - run: npm run simulation:test
+      - name: Persisted workforce account brief regression
+        run: node --conditions=react-server node_modules/vitest/vitest.mjs run tests/workforce-brief.test.ts --reporter=default
       - name: Persisted workforce lifecycle regression
         run: npx vitest run tests/workforce-lifecycle-integration.test.ts tests/workforce-store.test.ts --reporter=default
         env:

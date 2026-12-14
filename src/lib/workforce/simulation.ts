@@ -175,7 +175,17 @@ export function simulateDay(day: string, count: number, existing: MemberState[] 
   // Pass-through contract identity, independently checked across reversals.
   if (summary.planPaidCents !== summary.pharmacyPayableCents) findings.push({ key: 'ledger-balance', title: 'Synthetic daily ledger does not balance', detail: JSON.stringify(summary), journey: day });
   summary.failures = findings.length;
-  emit(day, 'account_question', 'Scripted account team', 'How many members had access problems, how many remain unresolved, and what is our net plan obligation?', { sourceJourneys: openCases.map(c => c.journey), expectedAnswer: { calls: summary.calls, resolvedCalls: summary.resolvedCalls, openCases: summary.openCases, planPaidCents: summary.planPaidCents } });
+  const openByScenario = new Map<string, number>();
+  for (const open of openCases) openByScenario.set(open.scenario, (openByScenario.get(open.scenario) ?? 0) + 1);
+  const leadingScenario = [...openByScenario].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const focus = leadingScenario
+    ? `The batch includes open ${leadingScenario.replaceAll('_', ' ')} cases.`
+    : 'Review access in the completed batch.';
+  emit(day, 'account_question', 'Scripted account team',
+    version === 1
+      ? 'How many members had access problems, how many remain unresolved, and what is our net plan obligation?'
+      : `For the ${day} New York synthetic batch, how many scripted contacts, paid-retry follow-ups and opened cases were recorded, and what was the net plan obligation after reversals? ${focus}`,
+    { sourceJourneys: openCases.map(c => c.journey), expectedAnswer: { calls: summary.calls, resolvedCalls: summary.resolvedCalls, openCases: summary.openCases, planPaidCents: summary.planPaidCents } });
   if (openCases.length) {
     const source = openCases[dayNumber % openCases.length];
     emit(day, 'client_complaint', 'Synthetic employer benefits manager', `An employee reported that a prescription was rejected for ${source.scenario.replaceAll('_', ' ')}. Please investigate the affected synthetic claims, explain what is known, and tell us what update to expect.`, {
