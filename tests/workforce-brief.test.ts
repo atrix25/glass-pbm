@@ -280,6 +280,16 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     await expect(close(account)).rejects.toThrow('batch evidence changed');
   });
 
+  it('rejects a replacement draft supplied in the same request as review closure', async () => {
+    await answerDailyAccountQuestion(day);
+    const complaint = await item('client-complaint');
+    await expect(close(complaint, [...reviewEvidence, {
+      label: 'Client response draft', detail: 'Replacement narrative never submitted for review.',
+    }])).rejects.toThrow('cannot replace the committed draft');
+    expect(await item('client-complaint')).toEqual(complaint);
+    await expect(close(complaint)).resolves.toMatchObject({ status: 'done' });
+  });
+
   it('preserves existing review behavior for pre-commitment account drafts', async () => {
     const account = await item('account');
     const started = await updateWorkforceItem({ id: account.id, revision: account.revision, status: 'in_progress', message: 'Legacy work.' }, 'Account agent');
