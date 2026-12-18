@@ -178,6 +178,108 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     expect(JSON.parse(evidenceOf(await close(revised), 'Account review closure')!)).toMatchObject({ timing: 'late', reviewRevision: revised.revision });
   });
 
+  function redraftJobs() {
+    return prisma.job.findMany({ where: { id: { startsWith: `workforce-brief:${scope}:${day}:redraft:` } } });
+  }
+
+  it('redrafts a disputed complaint after the account is closed, preserving the original review and deadline', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-26T00:30:00Z'));
+    await answerDailyAccountQuestion(day);
+    const closed = await close(await item('account'));
+    const complaint = await item('client-complaint');
+    const requeue = {
+      id: complaint.id, revision: complaint.revision, status: 'queued',
+      message: 'Client disputes whether one rejected claim establishes the affected population.',
+    };
+    await updateWorkforceItem(requeue, 'Test reviewer');
+    await expect(updateWorkforceItem(requeue, 'Test reviewer')).rejects.toThrow('changed');
+    const jobs = await redraftJobs();
+    expect(jobs).toHaveLength(1);
+    expect(jobs[0]).toMatchObject({ type: 'workforce-brief', status: 'pending' });
+    expect(JSON.parse(jobs[0].payload)).toEqual({ day, itemId: complaint.id });
+
+    vi.setSystemTime(new Date('2026-11-29T00:30:00Z'));
+    const result = modelResult(simulateDay(day, 16, [], undefined, 2).summary);
+    result.value.complaintResponse = 'The representative rejection does not establish an affected-member count.';
+    vi.mocked(judge).mockResolvedValueOnce(result);
+    await expect(answerDailyAccountQuestion(day, complaint.id)).resolves.toMatchObject({ itemId: complaint.id, numericGatePassed: true });
+    const revised = await item('client-complaint');
+    expect(revised.status).toBe('review');
+    const history = JSON.parse(revised.evidence) as Evidence[];
+    expect(history.filter(entry => entry.label === 'Client response draft').map(entry => entry.detail)).toEqual([
+      expect.stringContaining('The linked rejection is under review.'),
+      expect.stringContaining(result.value.complaintResponse),
+    ]);
+    expect(history.filter(entry => entry.label === 'Account review commitment').map(entry => entry.detail)).toEqual([
+      expect.stringContaining('2026-11-26 in America/New_York'),
+      expect.stringContaining('2026-11-26 in America/New_York'),
+    ]);
+    expect(vi.mocked(judge).mock.calls.at(-1)?.[0].prompt).toContain(requeue.message);
+    expect(await item('account')).toEqual(closed);
+    await expect(close(complaint)).rejects.toThrow('changed');
+    await expect(answerDailyAccountQuestion(day, complaint.id)).resolves.toMatchObject({ held: true });
+    expect(judge).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(evidenceOf(await close(revised), 'Account review closure')!)).toMatchObject({
+      timing: 'late', reviewRevision: revised.revision,
+    });
+  });
+
+  it('queues an answered clarification and holds a complaint-only redraft at the numeric gate', async () => {
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const complaint = await item('client-complaint');
+    const question = 'Does the client mean unique members or contact episodes?';
+    const waiting = await updateWorkforceItem({
+      id: complaint.id, revision: complaint.revision, status: 'needs_input', message: 'Clarification required.', question,
+    }, 'Test reviewer');
+    expect(await redraftJobs()).toHaveLength(0);
+    const answer = 'The client means unique members.';
+    await updateWorkforceItem({
+      id: waiting.id, revision: waiting.revision, status: 'queued', message: 'Clarification received.', answer,
+    }, 'Test reviewer');
+    expect(await redraftJobs()).toHaveLength(1);
+    vi.mocked(judge).mockResolvedValueOnce(modelResult({ ...simulateDay(day, 16).summary, calls: 999 }));
+    await expect(answerDailyAccountQuestion(day, complaint.id)).resolves.toMatchObject({ numericGatePassed: false });
+    const prompt = vi.mocked(judge).mock.calls.at(-1)?.[0].prompt;
+    expect(prompt).toContain(question);
+    expect(prompt).toContain(answer);
+    expect(await item('account')).toEqual(account);
+    const failed = await item('client-complaint');
+    expect(failed.status).toBe('failed');
+    expect((JSON.parse(failed.evidence) as Evidence[]).filter(entry => entry.label === 'Client response draft')).toHaveLength(1);
+    await expect(close(failed)).rejects.toThrow();
+  });
+
+  it('defers a targeted complaint redraft on budget without creating duplicate jobs', async () => {
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const complaint = await item('client-complaint');
+    await updateWorkforceItem({
+      id: complaint.id, revision: complaint.revision, status: 'queued', message: 'Revise the complaint response.',
+    }, 'Test reviewer');
+    vi.mocked(judge).mockResolvedValueOnce({
+      ...modelResult(simulateDay(day, 16).summary), budgetBlocked: true, fallbackReason: 'Waiting for allowance.',
+    });
+    await expect(answerDailyAccountQuestion(day, complaint.id)).rejects.toThrow('Waiting for allowance.');
+    expect(await item('client-complaint')).toMatchObject({ status: 'queued', leaseUntil: null });
+    expect(await redraftJobs()).toHaveLength(1);
+    expect(await item('account')).toEqual(account);
+    await expect(answerDailyAccountQuestion(day, 'foreign-complaint')).rejects.toThrow('does not belong');
+    expect(judge).toHaveBeenCalledTimes(2);
+    // The deferred job may resume the same queued item once allowance is available.
+    await expect(answerDailyAccountQuestion(day, complaint.id)).resolves.toMatchObject({ numericGatePassed: true });
+    expect(await redraftJobs()).toHaveLength(1);
+  });
+
+  it('does not accept a historical matching draft if the latest evidence changed', async () => {
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const evidence = [...JSON.parse(account.evidence) as Evidence[], { label: 'Account response draft', detail: 'Altered latest draft.' }];
+    await prisma.workforceItem.update({ where: { id: account.id }, data: { evidence: JSON.stringify(evidence) } });
+    await expect(close(account)).rejects.toThrow('batch evidence changed');
+  });
+
   it('preserves existing review behavior for pre-commitment account drafts', async () => {
     const account = await item('account');
     const started = await updateWorkforceItem({ id: account.id, revision: account.revision, status: 'in_progress', message: 'Legacy work.' }, 'Account agent');

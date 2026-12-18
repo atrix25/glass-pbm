@@ -80,7 +80,7 @@ export async function verifyAccountReviewClosure(
   const batch = await tx.workforceDay.findUnique({ where: { scope_day: { scope: item.scope, day: commitment.day } } });
   const stored = JSON.parse(item.evidence) as Evidence[];
   if (!batch || batchHash(batch) !== commitment.sourceHash ||
-    !stored.some(entry => entry.label === commitment.draftLabel && digest(entry.detail) === commitment.draftHash)) {
+    digest(stored.filter(entry => entry.label === commitment.draftLabel).at(-1)?.detail ?? '') !== commitment.draftHash) {
     throw Error('The saved account draft or its batch evidence changed. Reconcile the source before closing the commitment.');
   }
 
