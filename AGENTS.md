@@ -17,3 +17,4 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 - At synthetic invoice close, verify exactly one canonical disbursement posting per settled remittance, including same-parent duplicates. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 - Match synthetic account ledger postings and reversals to the source claim obligations before certifying totals.
+- Gate follow-up clinical work on the observed claim rejection and persisted enrollment. A PA approval cannot resolve a coverage rejection. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
