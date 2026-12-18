@@ -6,7 +6,7 @@ import { answerDailyAccountQuestion } from '@/lib/workforce/brief';
 import { addDays, type Evidence } from '@/lib/workforce/domain';
 import { workforceScope } from '@/lib/workforce/scope';
 import { simulateDay, type WorldEvent } from '@/lib/workforce/simulation';
-import { runWorkforceDay } from '@/lib/workforce/store';
+import { runWorkforceDay, updateWorkforceItem } from '@/lib/workforce/store';
 
 vi.mock('@/lib/agents/brain', () => ({ judge: vi.fn() }));
 
@@ -57,7 +57,10 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     const summary = await runWorkforceDay(day, scope) as Totals;
     vi.mocked(judge).mockResolvedValue(modelResult(summary));
   });
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
   afterAll(async () => {
     const scoped = { scope: { in: scopes } };
     await prisma.workforceServiceSession.deleteMany({ where: scoped });
@@ -104,6 +107,89 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     expect(judge).toHaveBeenCalledOnce();
   });
 
+  const reviewEvidence = [{ label: 'Human review decision', detail: 'Checked the saved draft against the recorded cohort.' }];
+  const close = (row: { id: string; revision: number }, evidence = reviewEvidence) => updateWorkforceItem({
+    id: row.id, revision: row.revision, status: 'done', message: 'Accepted the internal draft review.', evidence,
+  }, 'Test reviewer');
+
+  it('records dated commitments and records independent closure without changing the cohort', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    // 12:30 a.m. UTC is still November 25 in New York.
+    vi.setSystemTime(new Date('2026-11-26T00:30:00Z'));
+    const where = { scope_day: { scope, day } };
+    const batch = await prisma.workforceDay.findUniqueOrThrow({ where });
+    const openCases = await prisma.workforceItem.findUniqueOrThrow({ where: { dedupeKey: `${scope}:cases:${day}` } });
+
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const complaint = await item('client-complaint');
+    for (const record of [account, complaint]) {
+      expect(evidenceOf(record, 'Account review commitment')).toContain('2026-11-26 in America/New_York');
+      expect(evidenceOf(record, 'Account review closure')).toBeUndefined();
+    }
+    await expect(close(complaint, [{ label: 'Access resolved', detail: 'Unsupported assertion' }]))
+      .rejects.toThrow('explicit internal review decision');
+    expect(await item('client-complaint')).toEqual(complaint);
+    await expect(close({ ...account, revision: account.revision - 1 })).rejects.toThrow('changed');
+
+    vi.setSystemTime(new Date('2026-11-27T04:59:59Z'));
+    const acceptedAccount = await close(account);
+    vi.setSystemTime(new Date('2026-11-27T05:00:00Z'));
+    const acceptedComplaint = await close(complaint);
+    for (const [record, accepted, timing] of [[account, acceptedAccount, 'on_time'], [complaint, acceptedComplaint, 'late']] as const) {
+      expect(accepted.status).toBe('done');
+      expect(JSON.parse(evidenceOf(accepted, 'Account review closure')!)).toMatchObject({
+        reviewer: 'Test reviewer', timing, dueDay: '2026-11-26', timeZone: 'America/New_York',
+        reviewRevision: record.revision, workforceDayId: batch.id, scope: expect.stringContaining('investigation are separate'),
+      });
+    }
+    await expect(close(account)).rejects.toThrow('changed');
+    expect(await prisma.workforceDay.findUnique({ where })).toEqual(batch);
+    expect(await prisma.workforceItem.findUnique({ where: { id: openCases.id } })).toEqual(openCases);
+    expect(judge).toHaveBeenCalledOnce();
+  });
+
+  it('holds closure if saved batch evidence changed after submission', async () => {
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const where = { scope_day: { scope, day } };
+    const row = await prisma.workforceDay.findUniqueOrThrow({ where });
+    await prisma.workforceDay.update({ where, data: { summary: row.summary + '\n' } });
+
+    await expect(close(account)).rejects.toThrow('batch evidence changed');
+    expect(await item('account')).toEqual(account);
+  });
+
+  it('will not close a requeued commitment against a stale review or renew its due day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-26T00:30:00Z'));
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const queued = await updateWorkforceItem({ id: account.id, revision: account.revision, status: 'queued', message: 'Needs another draft.' }, 'Test reviewer');
+    const restarted = await updateWorkforceItem({ id: queued.id, revision: queued.revision, status: 'in_progress', message: 'Reading the account evidence.' }, 'Account agent');
+    await expect(close(restarted)).rejects.toThrow('out of date');
+
+    vi.setSystemTime(new Date('2026-11-28T00:30:00Z'));
+    await answerDailyAccountQuestion(day);
+    const revised = await item('account');
+    const due = (JSON.parse(revised.evidence) as Evidence[]).filter(entry => entry.label === 'Account review commitment');
+    expect(due).toHaveLength(2);
+    expect(due.every(entry => entry.detail.includes('2026-11-26 in America/New_York'))).toBe(true);
+    expect(JSON.parse(evidenceOf(await close(revised), 'Account review closure')!)).toMatchObject({ timing: 'late', reviewRevision: revised.revision });
+  });
+
+  it('preserves existing review behavior for pre-commitment account drafts', async () => {
+    const account = await item('account');
+    const started = await updateWorkforceItem({ id: account.id, revision: account.revision, status: 'in_progress', message: 'Legacy work.' }, 'Account agent');
+    const legacy = await updateWorkforceItem({ id: started.id, revision: started.revision, status: 'review', message: 'Legacy draft.', evidence: [
+      { label: 'Account response draft', detail: 'Legacy content.' },
+      { label: 'Account review commitment', detail: 'An evidence label alone does not issue a commitment.' },
+    ] }, 'Account agent');
+    const accepted = await close(legacy);
+    expect(accepted.status).toBe('done');
+    expect(evidenceOf(accepted, 'Account review closure')).toBeUndefined();
+  });
+
   it.each(['mismatched summary', 'unlinked complaint'])('holds both items before calling the model for a %s', async problem => {
     const where = { scope_day: { scope, day } };
     const row = await prisma.workforceDay.findUniqueOrThrow({ where });
@@ -119,6 +205,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
       const record = await item(kind);
       expect(record.status).toBe('failed');
       expect(evidenceOf(record, 'Source reconciliation failure')).toContain(row.id);
+      expect(evidenceOf(record, 'Account review commitment')).toBeUndefined();
     }
   });
 
@@ -144,6 +231,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
       const record = await item(kind);
       expect(record).toMatchObject({ status: 'queued', leaseUntil: null });
       expect(evidenceOf(record, 'Account cohort and calculation receipt')).toBeUndefined();
+      expect(evidenceOf(record, 'Account review commitment')).toBeUndefined();
     }
   });
 
@@ -160,5 +248,7 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     expect(evidenceOf(account, 'Reconciled batch answer')).toContain('Net plan obligation in cents after reversals');
     expect(evidenceOf(account, 'Account response draft')).toBeUndefined();
     expect(evidenceOf(client, 'Client response draft')).toBeUndefined();
+    expect(evidenceOf(account, 'Account review commitment')).toBeUndefined();
+    expect(evidenceOf(client, 'Account review commitment')).toBeUndefined();
   });
 });

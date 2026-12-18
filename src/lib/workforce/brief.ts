@@ -23,10 +23,10 @@ export async function answerDailyAccountQuestion(day: string) {
   if (item.status === 'done') return { itemId: item.id, alreadyAnswered: true };
   if (!actionable(item)) return { itemId: item.id, held: true };
 
-  const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[]) => prisma.$transaction(async tx => {
+  const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[], recordCommitments = false) => prisma.$transaction(async tx => {
     const results = [];
     for (const update of updates) {
-      if (update) results.push(await updateItemInTransaction(tx, scope, update, 'Account agent'));
+      if (update) results.push(await updateItemInTransaction(tx, scope, update, 'Account agent', true, recordCommitments ? row : undefined));
     }
     return results;
   }, { timeout: 60000, maxWait: 65000 });
@@ -125,6 +125,6 @@ export async function answerDailyAccountQuestion(day: string) {
         execution,
       ],
     } : null,
-  ]);
+  ], matches);
   return { itemId: current.id, numericGatePassed: matches, brain: thought.brain, usage: thought.usage };
 }
