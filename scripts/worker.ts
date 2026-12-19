@@ -52,8 +52,10 @@ async function handleJob(type: string, payload: Record<string, unknown>, jobId: 
       return advanceEligibilityJourney(payload.journeyId,payload.revision as number);
     }
     case 'workforce-brief': {
-      if (typeof payload.day !== 'string') throw Error('Missing account brief day.');
-      return answerDailyAccountQuestion(payload.day);
+      if (typeof payload.day !== 'string' || (payload.itemId !== undefined && typeof payload.itemId !== 'string')) {
+        throw Error('Invalid account brief job.');
+      }
+      return answerDailyAccountQuestion(payload.day, payload.itemId);
     }
     case "workforce-day": {
       if (typeof payload.day !== 'string' || typeof payload.scope !== 'string') throw Error('Invalid workforce job.');

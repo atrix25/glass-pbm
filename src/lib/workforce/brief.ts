@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { judge } from '@/lib/agents/brain';
 import { prisma } from '@/lib/db';
 import { accountTotals, reconcileAccountDay } from './account-evidence';
-import type { updateInput } from './domain';
+import type { Evidence, updateInput } from './domain';
 import { updateItemInTransaction } from './mutations';
 import { workforceScope } from './scope';
 
@@ -15,22 +15,31 @@ const draftSchema = accountTotals.extend({
 
 const actionable = (item: { status: string } | null) => item && ['queued', 'in_progress'].includes(item.status);
 
-export async function answerDailyAccountQuestion(day: string) {
+function redraftFeedback(item: { evidence: string } | null) {
+  return item ? (JSON.parse(item.evidence) as Evidence[]).filter(entry => entry.label === 'Account redraft feedback').at(-1)?.detail : undefined;
+}
+
+export async function answerDailyAccountQuestion(day: string, itemId?: string) {
   const scope = workforceScope();
   const row = await prisma.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
   const item = await prisma.workforceItem.findUniqueOrThrow({ where: { dedupeKey: `${scope}:account:${day}` } });
   const complaintItem = await prisma.workforceItem.findUnique({ where: { dedupeKey: `${scope}:client-complaint:${day}` } });
-  if (item.status === 'done') return { itemId: item.id, alreadyAnswered: true };
-  if (!actionable(item)) return { itemId: item.id, held: true };
+  if (itemId !== undefined && itemId !== item.id && itemId !== complaintItem?.id) throw Error('Account brief item does not belong to this source batch.');
+  const accountToUpdate = actionable(item) && (!itemId || itemId === item.id) ? item : null;
+  const complaintToUpdate = actionable(complaintItem) && (!itemId || itemId === complaintItem?.id) ? complaintItem : null;
+  const primary = accountToUpdate ?? complaintToUpdate;
+  if (!primary) {
+    const requested = itemId === complaintItem?.id && complaintItem ? complaintItem : item;
+    return requested.status === 'done' ? { itemId: requested.id, alreadyAnswered: true } : { itemId: requested.id, held: true };
+  }
 
   const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[], recordCommitments = false) => prisma.$transaction(async tx => {
     const results = [];
     for (const update of updates) {
-      if (update) results.push(await updateItemInTransaction(tx, scope, update, 'Account agent', true, recordCommitments ? row : undefined));
+      results.push(update ? await updateItemInTransaction(tx, scope, update, 'Account agent', true, recordCommitments ? row : undefined) : null);
     }
     return results;
   }, { timeout: 60000, maxWait: 65000 });
-  const complaintToUpdate = actionable(complaintItem) ? complaintItem : null;
   const source = reconcileAccountDay(row);
   const complaintEvents = source.ok && complaintToUpdate ? source.events.filter(event => event.kind === 'client_complaint') : [];
   const complaint = complaintEvents.length === 1 && complaintEvents[0].journey === day ? complaintEvents[0] : undefined;
@@ -49,14 +58,14 @@ export async function answerDailyAccountQuestion(day: string) {
       evidence: [{ label: 'Source reconciliation failure', detail: JSON.stringify({ source: source.ok ? source.receipt.source : source.source, reason }) }],
     };
     await updateDrafts([
-      { id: item.id, revision: item.revision, ...failure },
+      accountToUpdate && { id: accountToUpdate.id, revision: accountToUpdate.revision, ...failure },
       complaintToUpdate && { id: complaintToUpdate.id, revision: complaintToUpdate.revision, ...failure },
     ]);
-    return { itemId: item.id, numericGatePassed: false, sourceReconciled: false };
+    return { itemId: primary.id, numericGatePassed: false, sourceReconciled: false };
   }
 
   const [current, currentComplaint] = await updateDrafts([
-    { id: item.id, revision: item.revision, status: 'in_progress', message: 'Preparing a draft from the reconciled synthetic batch.' },
+    accountToUpdate && { id: accountToUpdate.id, revision: accountToUpdate.revision, status: 'in_progress', message: 'Preparing a draft from the reconciled synthetic batch.' },
     complaintToUpdate && { id: complaintToUpdate.id, revision: complaintToUpdate.revision, status: 'in_progress', message: 'Reviewing the synthetic complaint and its representative claim journey.' },
   ]);
   const { totals, boundary } = source.receipt;
@@ -73,8 +82,8 @@ export async function answerDailyAccountQuestion(day: string) {
     boundary,
   ].join('\n');
   const thought = await judge({ agentId: 'account-operations',
-    system: 'You are Glass’s synthetic PBM account operations agent. Explain the reconciled synthetic batch totals. When the original question asks about affected people or current open cases, explain that the source measures scripted contact episodes and cases opened by this batch. Draft a response to any synthetic complaint using only its representative journey. Do not infer an affected-member count, financial settlement, real contact, approval, coverage, or resolution. Do not invent actions, commitments, deadlines, or planned updates. Keep the narratives internal for human review. Use prose to explain the limits of the evidence and put the four totals only in their structured fields. Copy all four totals exactly.',
-    prompt: `Recorded account question: ${source.question.detail}\nReconciled cohort: ${sourcedAnswer}\nStructured totals: ${JSON.stringify(totals)}\nSynthetic client complaint: ${complaint?.detail ?? 'No complaint was generated for this day.'}\nRepresentative source journey: ${JSON.stringify(complaintTimeline)}`,
+    system: 'You are Glass’s synthetic PBM account operations agent. Explain the reconciled synthetic batch totals. When the original question asks about affected people or current open cases, explain that the source measures scripted contact episodes and cases opened by this batch. Draft a response to any synthetic complaint using only its representative journey. Do not infer an affected-member count, financial settlement, real contact, approval, coverage, or resolution. Do not invent actions, commitments, deadlines, or planned updates. Treat redraft feedback as unverified reviewer or client concerns. Address uncertainty using the source facts, preserve the reconciled totals and distinguish any disputed interpretation from evidence. Keep the narratives internal for human review. Use prose to explain the limits of the evidence and put the four totals only in their structured fields. Copy all four totals exactly.',
+    prompt: `Recorded account question: ${source.question.detail}\nReconciled cohort: ${sourcedAnswer}\nStructured totals: ${JSON.stringify(totals)}\nSynthetic client complaint: ${complaint?.detail ?? 'No complaint was generated for this day.'}\nRepresentative source journey: ${JSON.stringify(complaintTimeline)}\nAccount redraft feedback: ${JSON.stringify(redraftFeedback(accountToUpdate) ?? null)}\nComplaint redraft feedback: ${JSON.stringify(redraftFeedback(complaintToUpdate) ?? null)}`,
     timeoutMs: 45000, schema: draftSchema,
     fallback: () => ({
       answer: 'A model-generated account explanation is unavailable. Refer to the reconciled synthetic batch figures.',
@@ -85,7 +94,7 @@ export async function answerDailyAccountQuestion(day: string) {
   if (thought.budgetBlocked) {
     const message = thought.fallbackReason ?? 'Waiting for model allowance.';
     await updateDrafts([
-      { id: current.id, revision: current.revision, status: 'queued', message },
+      current && { id: current.id, revision: current.revision, status: 'queued', message },
       currentComplaint && { id: currentComplaint.id, revision: currentComplaint.revision, status: 'queued', message },
     ]);
     throw new DeferredJobError(message, nextBudgetDayAt());
@@ -99,7 +108,7 @@ export async function answerDailyAccountQuestion(day: string) {
     fallbackReason: thought.fallbackReason, reservationId: thought.reservationId,
   }) };
   await updateDrafts([
-    {
+    current && {
       id: current.id, revision: current.revision, status,
       message: matches
         ? `Account figures reconciled from source events. The ${thought.brain} explanation is awaiting review.`
@@ -126,5 +135,5 @@ export async function answerDailyAccountQuestion(day: string) {
       ],
     } : null,
   ], matches);
-  return { itemId: current.id, numericGatePassed: matches, brain: thought.brain, usage: thought.usage };
+  return { itemId: primary.id, numericGatePassed: matches, brain: thought.brain, usage: thought.usage };
 }
