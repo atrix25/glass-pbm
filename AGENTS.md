@@ -19,3 +19,4 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Match synthetic account ledger postings and reversals to the source claim obligations before certifying totals.
 - Gate follow-up clinical work on the observed claim rejection and persisted enrollment. A PA approval cannot resolve a coverage rejection. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 - Before confirming access, validate the journal against independent adjudication evidence, source claim, posted status and verification time, and match the fill drug, supply and date. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
+- Requeue account and complaint drafts independently, retain their due dates and source evidence, and bind closure to the exact current reviewed draft. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
