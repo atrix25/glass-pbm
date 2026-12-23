@@ -32,7 +32,7 @@ import { resolveClock } from "../src/lib/clock";
 import { refreshBookDayRollups } from "../src/lib/rollups";
 import { processSlackEvent } from "../src/lib/slack/process-event";
 import { scheduleWorkforceDay, runWorkforceDay, recordWorkforceFailure } from "../src/lib/workforce/store";
-import { answerDailyAccountQuestion } from "../src/lib/workforce/brief";
+import { answerDailyAccountQuestion, applyClientDisagreement } from "../src/lib/workforce/brief";
 
 const WORKER_ID = process.env.FLY_MACHINE_ID ?? `worker-${randomBytes(4).toString("hex")}`;
 const POLL_MS = Number(process.env.WORKER_POLL_MS ?? 2000);
@@ -54,6 +54,13 @@ async function handleJob(type: string, payload: Record<string, unknown>, jobId: 
     case 'workforce-brief': {
       if (typeof payload.day !== 'string' || (payload.itemId !== undefined && typeof payload.itemId !== 'string')) {
         throw Error('Invalid account brief job.');
+      }
+      if (payload.disagreementReviewRevision !== undefined) {
+        if (typeof payload.itemId !== 'string' || typeof payload.disagreementReviewRevision !== 'number' ||
+          !Number.isSafeInteger(payload.disagreementReviewRevision) || payload.disagreementReviewRevision < 1) {
+          throw Error('Invalid client disagreement job.');
+        }
+        return applyClientDisagreement(payload.day, payload.itemId, payload.disagreementReviewRevision);
       }
       return answerDailyAccountQuestion(payload.day, payload.itemId);
     }

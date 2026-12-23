@@ -3,6 +3,7 @@ import { nextBudgetDayAt } from '@/lib/model-budget/policy';
 import { z } from 'zod';
 import { judge } from '@/lib/agents/brain';
 import { prisma } from '@/lib/db';
+import type { Prisma, WorkforceDay, WorkforceItem } from '@/generated/prisma';
 import { accountTotals, reconcileAccountDay } from './account-evidence';
 import type { Evidence, updateInput } from './domain';
 import { updateItemInTransaction } from './mutations';
@@ -19,6 +20,66 @@ function redraftFeedback(item: { evidence: string } | null) {
   return item ? (JSON.parse(item.evidence) as Evidence[]).filter(entry => entry.label === 'Account redraft feedback').at(-1)?.detail : undefined;
 }
 
+// A fixed weekly cadence keeps the fictional client follow-up reproducible.
+function disagreementJobId(scope: string, day: string, itemId: string) {
+  return `workforce-brief:${scope}:${day}:client-disagreement:${itemId}`;
+}
+
+async function scheduleClientDisagreement(tx: Prisma.TransactionClient, row: WorkforceDay, item: WorkforceItem) {
+  if (new Date(`${row.day}T12:00:00Z`).getUTCDay() !== 3) return;
+  const id = disagreementJobId(row.scope, row.day, item.id);
+  await tx.job.upsert({
+    where: { id },
+    create: {
+      id, type: 'workforce-brief',
+      payload: JSON.stringify({ day: row.day, itemId: item.id, disagreementReviewRevision: item.revision }),
+      availableAt: new Date(Date.now() + 86400000),
+      maxAttempts: 2,
+    },
+    update: {},
+  });
+}
+
+export async function applyClientDisagreement(day: string, itemId: string, reviewRevision: number) {
+  const scope = workforceScope();
+  return prisma.$transaction(async tx => {
+    const control = await tx.workforceControl.findUniqueOrThrow({ where: { id: scope } });
+    if (!control.enabled) throw new DeferredJobError('Synthetic operations are paused.', new Date(Date.now() + 60000));
+    const job = await tx.job.findUniqueOrThrow({ where: { id: disagreementJobId(scope, day, itemId) } });
+    const payload = JSON.parse(job.payload);
+    if (payload.day !== day || payload.itemId !== itemId || payload.disagreementReviewRevision !== reviewRevision) {
+      throw Error('Client disagreement does not match its saved job.');
+    }
+    if (job.availableAt > new Date()) throw new DeferredJobError('Client disagreement is not due.', job.availableAt);
+    const item = await tx.workforceItem.findUniqueOrThrow({ where: { dedupeKey: `${scope}:client-complaint:${day}` } });
+    if (item.id !== itemId) throw Error('Client disagreement is outside its source complaint.');
+    // Allow a normal internal review closure, but never interrupt another redraft
+    // or replace feedback from a newer revision. A retried job is also a no-op.
+    const originalReview = item.status === 'review' && item.revision === reviewRevision;
+    const originalClosure = item.status === 'done' && item.revision === reviewRevision + 1;
+    if (!originalReview && !originalClosure) return { itemId, skipped: 'Complaint revision changed.' };
+
+    const row = await tx.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
+    const source = reconcileAccountDay(row);
+    if (!source.ok) throw Error(source.reason);
+    const complaint = source.events.find(event => event.kind === 'client_complaint' && event.journey === day);
+    if (!complaint) throw Error('The source complaint is missing.');
+    const message = 'The fictional client disputes whether batch paid-retry follow-ups establish access for the representative rejected prescription. Explain the linked rejection, what evidence would establish access, and why batch contacts do not count unique affected employees.';
+    const revised = await updateItemInTransaction(tx, scope, {
+      id: itemId, revision: item.revision, status: 'queued', message,
+      evidence: [{
+        label: 'Synthetic client disagreement',
+        detail: JSON.stringify({
+          version: 1, receivedAt: new Date().toISOString(), workforceDayId: row.id,
+          complaintEventId: complaint.id, questionEventId: source.question.id, reviewRevision,
+          message, boundary: 'Scripted client interpretation; no actual communication, new adjudication or clinical outcome.',
+        }),
+      }],
+    }, 'Synthetic employer benefits manager', false);
+    return { itemId: revised.id, queuedRevision: revised.revision };
+  }, { timeout: 60000, maxWait: 65000 });
+}
+
 export async function answerDailyAccountQuestion(day: string, itemId?: string) {
   const scope = workforceScope();
   const row = await prisma.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
@@ -33,14 +94,18 @@ export async function answerDailyAccountQuestion(day: string, itemId?: string) {
     return requested.status === 'done' ? { itemId: requested.id, alreadyAnswered: true } : { itemId: requested.id, held: true };
   }
 
+  const source = reconcileAccountDay(row);
   const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[], recordCommitments = false) => prisma.$transaction(async tx => {
     const results = [];
     for (const update of updates) {
       results.push(update ? await updateItemInTransaction(tx, scope, update, 'Account agent', true, recordCommitments ? row : undefined) : null);
     }
+    const complaintReview = results[1];
+    if (recordCommitments && complaintReview?.status === 'review' && source.ok && source.receipt.source.scenarioVersion === 2) {
+      await scheduleClientDisagreement(tx, row, complaintReview);
+    }
     return results;
   }, { timeout: 60000, maxWait: 65000 });
-  const source = reconcileAccountDay(row);
   const complaintEvents = source.ok && complaintToUpdate ? source.events.filter(event => event.kind === 'client_complaint') : [];
   const complaint = complaintEvents.length === 1 && complaintEvents[0].journey === day ? complaintEvents[0] : undefined;
   const timeline = source.ok && complaint && typeof complaint.data.sourceJourney === 'string'

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { judge } from '@/lib/agents/brain';
 import { prisma } from '@/lib/db';
 import { reconcileAccountDay } from '@/lib/workforce/account-evidence';
-import { answerDailyAccountQuestion } from '@/lib/workforce/brief';
+import { answerDailyAccountQuestion, applyClientDisagreement } from '@/lib/workforce/brief';
 import { addDays, type Evidence } from '@/lib/workforce/domain';
 import { workforceScope } from '@/lib/workforce/scope';
 import { simulateDay, type WorldEvent } from '@/lib/workforce/simulation';
@@ -270,6 +270,77 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     // The deferred job may resume the same queued item once allowance is available.
     await expect(answerDailyAccountQuestion(day, complaint.id)).resolves.toMatchObject({ numericGatePassed: true });
     expect(await redraftJobs()).toHaveLength(1);
+  });
+
+  async function disagreementJob() {
+    return prisma.job.findFirstOrThrow({ where: {
+      id: { startsWith: `workforce-brief:${scope}:${day}:client-disagreement:` },
+    } });
+  }
+
+  it.each([false, true])('automatically disputes the original complaint without changing its sibling (closed=%s)', async closed => {
+    await answerDailyAccountQuestion(day);
+    const original = await item('client-complaint');
+    const account = await item('account');
+    const batch = await prisma.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
+    const job = await disagreementJob();
+    const payload = JSON.parse(job.payload);
+    expect(payload).toEqual({ day, itemId: original.id, disagreementReviewRevision: original.revision });
+    expect(job.availableAt.getTime()).toBeGreaterThan(Date.now());
+    await expect(applyClientDisagreement(day, original.id, original.revision)).rejects.toThrow('not due');
+    if (closed) await close(original);
+
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(job.availableAt.getTime() + 1000));
+    await expect(applyClientDisagreement(day, original.id, original.revision)).resolves.toMatchObject({
+      itemId: original.id, queuedRevision: original.revision + (closed ? 2 : 1),
+    });
+    const queued = await item('client-complaint');
+    expect(queued.status).toBe('queued');
+    expect(evidenceOf(queued, 'Client response draft')).toEqual(evidenceOf(original, 'Client response draft'));
+    const challenge = JSON.parse(evidenceOf(queued, 'Synthetic client disagreement')!);
+    expect(challenge).toMatchObject({ workforceDayId: batch.id, reviewRevision: original.revision, version: 1 });
+    expect(challenge.message).toContain('disputes');
+    expect(JSON.parse((await redraftJobs())[0].payload)).toEqual({ day, itemId: original.id });
+
+    await expect(applyClientDisagreement(day, original.id, original.revision)).resolves.toMatchObject({ skipped: expect.any(String) });
+    expect(await item('client-complaint')).toEqual(queued);
+    expect(await redraftJobs()).toHaveLength(1);
+    expect(await item('account')).toEqual(account);
+
+    vi.mocked(judge).mockResolvedValueOnce({
+      ...modelResult(simulateDay(day, 16).summary), budgetBlocked: true, fallbackReason: 'Waiting for allowance.',
+    });
+    await expect(answerDailyAccountQuestion(day, original.id)).rejects.toThrow('Waiting for allowance.');
+    expect(await item('client-complaint')).toMatchObject({ status: 'queued', leaseUntil: null });
+    expect(await redraftJobs()).toHaveLength(1);
+    await expect(answerDailyAccountQuestion(day, original.id)).resolves.toMatchObject({ numericGatePassed: true });
+    expect(vi.mocked(judge).mock.calls.at(-1)?.[0].prompt).toContain(challenge.message);
+    const revised = await item('client-complaint');
+    expect((JSON.parse(revised.evidence) as Evidence[]).filter(entry => entry.label === 'Client response draft')).toHaveLength(2);
+    const commitments = (JSON.parse(revised.evidence) as Evidence[]).filter(entry => entry.label === 'Account review commitment');
+    expect(commitments).toHaveLength(2);
+    expect(commitments[1].detail).toEqual(commitments[0].detail);
+    expect(await disagreementJob()).toEqual(job);
+    expect(await prisma.workforceDay.findUnique({ where: { id: batch.id } })).toEqual(batch);
+    expect(await item('account')).toEqual(account);
+    await expect(close(revised)).resolves.toMatchObject({ status: 'done' });
+  });
+
+  it('does not interrupt a more recent manual complaint redraft', async () => {
+    await answerDailyAccountQuestion(day);
+    const original = await item('client-complaint');
+    const job = await disagreementJob();
+    await updateWorkforceItem({
+      id: original.id, revision: original.revision, status: 'queued', message: 'Investigate a different client concern.',
+    }, 'Test reviewer');
+    const queued = await item('client-complaint');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(job.availableAt.getTime() + 1000));
+    await expect(applyClientDisagreement(day, original.id, original.revision)).resolves.toMatchObject({ skipped: expect.any(String) });
+    expect(await item('client-complaint')).toEqual(queued);
+    expect(await redraftJobs()).toHaveLength(1);
+    expect(judge).toHaveBeenCalledOnce();
   });
 
   it('does not accept a historical matching draft if the latest evidence changed', async () => {
