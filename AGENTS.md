@@ -14,6 +14,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - If Fly SSH fails, use authenticated Machine Exec on the live worker. Check the live item revision before retrying an ambiguous write. See [engineering runner lessons](docs/solutions/engineering-runner-evidence.md).
 - For settlement-only scenarios, reuse the existing claim expectation explicitly and cover the new lifecycle in integration tests. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 - Replay overlapping synthetic claim blocks with the saved context. Check the first reject and persisted case progression separately. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
+- For repeat fills, drain business tasks past the first retry. Check every reject, PA and retry against the prior fill window. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 
 - At synthetic invoice close, verify exactly one canonical disbursement posting per settled remittance, including same-parent duplicates. See [simulation lessons](docs/solutions/versioned-longitudinal-simulation.md).
 - Match synthetic account ledger postings and reversals to the source claim obligations before certifying totals.

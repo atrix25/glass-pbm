@@ -46,3 +46,9 @@ The December 20 operations audit independently replayed release 135 in disposabl
 In `src/lib/simulation/business.ts`, the appeal points to its PA and the PA points to the case. At `4913260`, `conversationFacts` in `src/lib/simulation/conversations.ts` fetched only direct case children. The December 23 audit replayed `appeal_overturn` and `appeal_upheld` in disposable PostgreSQL. Both snapshots included the denied PA and omitted the appeal. Access verified in the overturned case alone.
 
 Check the service snapshot for the original PA and the linked appeal ID, disposition and decision evidence in both scenarios. Include an unrelated case for the same member to test isolation. Preserve the independent access check. See workforce item `cmx1v8mxd0003skxsn3m22tbp` and the operations audit's `evidence/2026-12-23/appeal-facts-repro.jsonl` and `README.md`.
+
+## Replay repeat fills through the business queue
+
+The December 24 audit on `4913260` first completed a normal reject-75 approval and verified a 30-day fill. A repeat submission for the same member and drug 18 days later returned 79 while the independent expectation still said 75. Over 48 hours, three approvals produced four successive 79 claims and a fourth PA in review. The retry expectations already said 79. A correct expectation on the retry alone therefore misses the loop.
+
+Keep the first fill as a control. Follow each claim to its case, PA and retry, and check that no clinical work or premature retry follows a refill rejection. Derive the eligible date from the prior fill and supply. See workforce item `cmxm0ffmn0000r101iual3uju` and the operations audit's `evidence/2026-12-24/refill-loop-repro.cjs`, `refill-loop-repro.json` and `README.md`.
