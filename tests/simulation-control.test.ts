@@ -73,6 +73,7 @@ describe('injected operational recovery', () => {
   });
 
   it.skipIf(process.env.SIMULATION_DB_TEST !== '1')('recovers with one set of effects and an ordered incident timeline', async () => {
+    vi.stubEnv('TENANT_SPONSOR_ID', `resilience-test-${crypto.randomUUID()}`);
     const report = await runResilienceDrill();
     expect(report).toMatchObject({ injected: true, passed: true, paidCalls: 0, provider: 'injected' });
     expect(report.timeline.filter(e => e.injected).map(e => e.event)).toEqual([
@@ -86,6 +87,6 @@ describe('injected operational recovery', () => {
     });
     const ids = Object.values(report.environments);
     expect(await prisma.simulationEnvironment.count({ where: { id: { in: ids } } })).toBe(0);
-    expect(await prisma.workforceItem.count({ where: { dedupeKey: { contains: report.runId } } })).toBe(0);
+    expect(await prisma.workforceItem.count({ where: { scope: workforceScope() } })).toBe(0);
   });
 });
