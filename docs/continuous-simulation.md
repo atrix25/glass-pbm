@@ -197,3 +197,32 @@ clinical workflow outcomes and settlement-before-reversal are shown separately.
 All run evidence can be exported as JSON. Test verification findings remain inside
 the test environment and do not create live workforce items or Slack notifications.
 These are deterministic business tests, not evidence of AI conversation accuracy.
+
+## Injected operational recovery drill
+
+Use a disposable loopback PostgreSQL database with `test` in its name. Generate
+Prisma and apply the schema to that database first. Set `DATABASE_URL` explicitly
+and leave `DATABASE_URL_DIRECT` unset. Run the drill with
+
+```sh
+SIMULATION_DB_TEST=1 npm run --silent simulation -- resilience > resilience.json
+```
+
+The exercise creates three temporary synthetic environments. Only the scheduler
+fixture accepts arrivals. A seven-minute outage, duplicate ticks and an older
+tick must leave seven distinct arrivals and a current heartbeat. The enrollment
+fixture repeats a submission and injects a provider timeout. A second worker
+reclaims the expired lease and delivers one review request. The stale reply
+must be rejected.
+
+The drill delays a sponsor feed by one virtual day and interrupts the database
+transaction after the retry posts. Recovery requires a clean rollback, one
+correction, one retry, one fill, a $5 accumulator credit and one balanced $20
+obligation. A late duplicate must leave verified access intact. A second tenant
+with the same member number and submission key must retain its original records,
+tasks and events.
+
+The JSON report records virtual timestamps, injected faults and recovery evidence.
+An assertion failure exits nonzero. The drill removes its fixtures on exit and
+uses an injected provider with zero paid calls. It tests transaction rollback and
+simulated feed delivery. It does not kill a process or transfer an external file.

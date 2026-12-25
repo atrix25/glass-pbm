@@ -20,7 +20,8 @@ export async function scheduleSimulation(now=new Date(),environment=environmentI
  return prisma.$transaction(async tx=>{
   const found=await tx.simulationEnvironment.findUnique({where:{id:environment}});if(!found)return {minutes:0};
   const env=await lock(tx,environment);
-  await tx.simulationEnvironment.update({where:{id:environment},data:{heartbeatAt:now}});
+  // A late scheduler tick must not move the last observed heartbeat backwards.
+  if(!env.heartbeatAt||env.heartbeatAt<now)await tx.simulationEnvironment.update({where:{id:environment},data:{heartbeatAt:now}});
   if(!env.enabled)return {minutes:0};
   const through=minute(now);let cursor=env.cursor??new Date(through.getTime()-MINUTE),minutes=0;
   while(cursor<through&&minutes<5){
