@@ -72,6 +72,9 @@ export async function conversationFacts(id:string,environment=environmentId()){
  }
  return {row,conversation,issue,claimRow,claim,facts,allowed,verified};
 }
+export class ConversationLeaseLost extends Error {
+ constructor(){super('Conversation worker lease expired or was replaced. Stale turn discarded.');}
+}
 export async function runConversation(now=new Date(),environment=environmentId(),provider:ConversationProvider=liveConversationProvider,businessTime?:Date){
  const job=await claimConversationTask(now,environment);if(!job)return false;
  try{
@@ -89,7 +92,8 @@ export async function runConversation(now=new Date(),environment=environmentId()
   const actionAt=businessTime??completed;
   await prisma.$transaction(async tx=>{
    await lock(tx,environment);
-   const currentJob=await tx.simulationTask.findFirstOrThrow({where:{id:job.id,status:'running',leaseToken:job.leaseToken,leaseUntil:{gt:completed}}});
+   const currentJob=await tx.simulationTask.findFirst({where:{id:job.id,environmentId:environment,status:'running',leaseToken:job.leaseToken,leaseUntil:{gt:completed}}});
+   if(!currentJob)throw new ConversationLeaseLost();
    const current=await tx.simulationRecord.findFirstOrThrow({where:{id:snapshot.row.id,environmentId:environment}}),state=dataOf<Conversation & {consentRetry?:boolean}>(current);
    if(decision){
     state.runs.push({phase:d.phase,promptHashes:conversationPromptHashes(d.serviceVariant,!!d.accessCallback),execution:provider===liveConversationProvider?'live_model':'injected_provider',elapsedMs:decision.elapsedMs,brain:decision.brain,model:decision.model,inputTokens:decision.usage.inputTokens,outputTokens:decision.usage.outputTokens,costMillicents:decision.usage.costMillicents,reservationId:decision.reservationId,at:completed.toISOString()});

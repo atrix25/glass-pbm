@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { runResilienceDrill } from '@/lib/simulation/resilience';
 import { prisma } from '@/lib/db';
 import { advanceRun, controlSnapshot, launchRun, controlScenarios } from '@/lib/simulation/control';
 import { workforceScope } from '@/lib/workforce/scope';
@@ -53,4 +54,39 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('isolated control room',()
   expect(run!.events.some(e=>e.kind==='test_delay_injected')).toBe(true);
   expect(run!.checks.every(c=>c.status==='passed')).toBe(true);
  });
+});
+
+describe('injected operational recovery', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  afterAll(() => prisma.$disconnect());
+
+  it.each([
+    { DATABASE_URL: 'postgresql://remote.invalid/glass_test' },
+    { DATABASE_URL: 'postgresql://localhost/glass' },
+    { DATABASE_URL_DIRECT: 'postgresql://remote.invalid/glass' },
+    { SIMULATION_DB_TEST: '0' },
+  ])('refuses unsafe configuration %o before creating fixtures', async overrides => {
+    vi.stubEnv('SIMULATION_DB_TEST', '1');
+    vi.stubEnv('DATABASE_URL', 'postgresql://localhost/glass_test');
+    for (const [key, value] of Object.entries(overrides)) vi.stubEnv(key, value);
+    await expect(runResilienceDrill()).rejects.toThrow('loopback test database');
+  });
+
+  it.skipIf(process.env.SIMULATION_DB_TEST !== '1')('recovers with one set of effects and an ordered incident timeline', async () => {
+    vi.stubEnv('TENANT_SPONSOR_ID', `resilience-test-${crypto.randomUUID()}`);
+    const report = await runResilienceDrill();
+    expect(report).toMatchObject({ injected: true, passed: true, paidCalls: 0, provider: 'injected' });
+    expect(report.timeline.filter(e => e.injected).map(e => e.event)).toEqual([
+      'scheduler_outage', 'duplicate_and_older_ticks', 'duplicate_submission', 'provider_timeout',
+      'worker_lease_expired', 'sponsor_feed_delayed', 'interrupted_before_commit', 'late_redelivery',
+    ]);
+    const times = report.timeline.map(e => e.at.getTime());
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    expect(report.timeline.at(-1)).toMatchObject({
+      event: 'access_verified', memberCents: 500, planCents: 2000, fills: 1, neighborUnchanged: true,
+    });
+    const ids = Object.values(report.environments);
+    expect(await prisma.simulationEnvironment.count({ where: { id: { in: ids } } })).toBe(0);
+    expect(await prisma.workforceItem.count({ where: { scope: workforceScope() } })).toBe(0);
+  });
 });
