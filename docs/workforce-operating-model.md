@@ -53,6 +53,12 @@ Budget-blocked account-brief jobs return their work item to queued and defer unt
 
 Coverage is the Glass application's OpenAI calls through `judge`, shared across all its agents/processes/tenants. This does not control ChatGPT/Codex subscription usage, Fly hosting, other services or calls made directly with the key outside Glass. Scheduled development agents must not launch independent paid API workloads that bypass this gate. If external API spend is introduced, integrate its reservations first. Do not describe this application control as an OpenAI-account billing limit.
 
+## Late service evidence in account answers
+
+An account review records the count of completed two-turn service conversations as of publication. The denominator is the New York batch's scripted contacts. A separate persistent journey, a partial conversation or a budget wait contributes nothing to the count. The review event preserves the batch and draft hashes, cutoff and linked contact and session IDs.
+
+When another linked conversation finishes, its final reply and the account restatement commit together. Publication and corrections lock the same account row before reading the count. Account activity shows the previous and revised counts, the newly answered contacts and the cutoff. The event links to the review and previous report. A redraft starts a new baseline. Old reviews without a baseline have no retrospective counts. A source mismatch withholds the new figure for reconciliation. These updates measure replies only and leave recorded claim outcomes, the original draft, the complaint and the review deadline intact.
+
 ## Queue CLI
 
 Local database (requires appropriate local `.env`):

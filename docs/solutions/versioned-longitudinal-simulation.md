@@ -52,3 +52,9 @@ Check the service snapshot for the original PA and the linked appeal ID, disposi
 The December 24 audit on `4913260` first completed a normal reject-75 approval and verified a 30-day fill. A repeat submission for the same member and drug 18 days later returned 79 while the independent expectation still said 75. Over 48 hours, three approvals produced four successive 79 claims and a fourth PA in review. The retry expectations already said 79. A correct expectation on the retry alone therefore misses the loop.
 
 Keep the first fill as a control. Follow each claim to its case, PA and retry, and check that no clinical work or premature retry follows a refill rejection. Derive the eligible date from the prior fill and supply. See workforce item `cmxm0ffmn0000r101iual3uju` and the operations audit's `evidence/2026-12-24/refill-loop-repro.cjs`, `refill-loop-repro.json` and `README.md`.
+
+## Delayed retry requests and consent history
+
+The December 25 audit replayed an early refill on `fb418f0` with a December 1 submission and December 19 eligibility. Day-three consent produced the expected December 19 job. On day 21 the caller consented at 12:00:12 UTC and the agent scheduled at 12:00:18, yet the task retained the earlier December 19 due time. The day-21 refusal created zero jobs. Compare the due time to the later of eligibility and scheduling on the simulated clock. The database creation timestamp reflects the host clock.
+
+Both consenting replays ended with a neutral goodbye and a false final consent flag. The receipt lacked a structured link to the authorizing turn. Preserve that turn, the task identity and due time together. Check the final transcript separately from the permission granted at execution. See workforce items `cmy3040v30000sk5yxl7el4ux` and `cmy3040vt0003sk5yofeq7n9r` and the operations audit's `evidence/2026-12-25/retry-timing.cjs`, `retry-timing.jsonl` and `README.md`.
