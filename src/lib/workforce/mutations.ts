@@ -30,6 +30,7 @@ export async function updateItemInTransaction(tx:Tx,scope:string,value:unknown,a
       : null;
     const closure = input.status === 'done' ? await verifyAccountReviewClosure(tx, item, input.evidence, actor, now) : null;
     const evidence = [...JSON.parse(item.evidence) as Evidence[], ...input.evidence];
+    if (issued?.serviceEvidence) evidence.push(issued.serviceEvidence);
     if (issued) evidence.push(issued.evidence);
     if (closure) evidence.push(closure);
     // Budget deferral returns an in-progress brief to its existing worker job.

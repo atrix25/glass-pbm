@@ -1,7 +1,11 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { judge } from '@/lib/agents/brain';
+import type { ServiceAgent } from '@/lib/agents/member-service/synthetic';
 import { prisma } from '@/lib/db';
 import { reconcileAccountDay } from '@/lib/workforce/account-evidence';
+import { restateAccountService } from '@/lib/workforce/account-commitment';
+import { lockScope } from '@/lib/workforce/activity';
+import { runServiceTurn } from '@/lib/workforce/service-runtime';
 import { answerDailyAccountQuestion, applyClientDisagreement } from '@/lib/workforce/brief';
 import { addDays, type Evidence } from '@/lib/workforce/domain';
 import { workforceScope } from '@/lib/workforce/scope';
@@ -111,6 +115,147 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
   const close = (row: { id: string; revision: number }, evidence = reviewEvidence) => updateWorkforceItem({
     id: row.id, revision: row.revision, status: 'done', message: 'Accepted the internal draft review.', evidence,
   }, 'Test reviewer');
+
+  const serviceExecution = {
+    brain: 'model' as const, model: 'injected-test-provider', usage: { inputTokens: 10, outputTokens: 20, costMillicents: 1 },
+    elapsedMs: 25, reservationId: 'injected-reservation',
+  };
+  const serviceAgent: ServiceAgent = {
+    plan: async () => ({
+      ...serviceExecution,
+      value: { action: 'explain', factIds: ['claim'], reason: 'Explain the recorded rejection.' },
+    }),
+    reply: async () => ({
+      ...serviceExecution,
+      value: { message: 'I checked the original claim. The rejection is recorded.', factIds: ['claim'] },
+    }),
+  };
+  const turn = (id: string, n: number) => runServiceTurn(id, n, serviceAgent,
+    async () => ({ remainingMicros: 20000000, pauseReason: null }));
+  const sessions = () => prisma.workforceServiceSession.findMany({ where: { scope, day }, orderBy: { contactId: 'asc' } });
+  const history = (itemId: string) => prisma.workforceEvent.findMany({
+    where: { itemId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+
+  it('captures a reply completed during draft generation in the original publication', async () => {
+    const [session] = await sessions();
+    await turn(session.id, 0);
+    vi.mocked(judge).mockImplementationOnce(async () => {
+      await turn(session.id, 1);
+      return modelResult(simulateDay(day, 16, [], undefined, 2).summary);
+    });
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const events = await history(account.id);
+    expect(events.filter(e => e.actor === 'Account service reporter')).toHaveLength(0);
+    expect(JSON.parse(events.at(-1)!.snapshot).accountReviewCommitment.service.answered)
+      .toMatchObject([{ contactId: session.contactId, sessionId: session.id }]);
+  });
+
+  it('includes earlier completions at publication and appends only late answers after closure', async () => {
+    const [early, late] = await sessions();
+    await turn(early.id, 0);
+    await turn(early.id, 1);
+    await turn(late.id, 0);
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    const complaint = await item('client-complaint');
+    const batch = await prisma.workforceDay.findUniqueOrThrow({ where: { scope_day: { scope, day } } });
+    const review = (await history(account.id)).find(e => JSON.parse(e.snapshot).accountReviewCommitment)!;
+    const original = JSON.parse(review.snapshot).accountReviewCommitment;
+    expect(original.service).toMatchObject({
+      contacts: JSON.parse(batch.summary).calls, answered: [{ contactId: early.contactId, sessionId: early.id }],
+    });
+    expect(evidenceOf(account, 'Service conversations at publication')).toContain('1 of');
+    const closed = await close(account);
+    const before = await history(account.id);
+    await turn(late.id, 1);
+    await turn(late.id, 1);
+    const after = await history(account.id);
+    expect(after.slice(0, -1)).toEqual(before);
+    const correction = after.at(-1)!;
+    expect(correction.message).toContain('increased from 1 to 2');
+    expect(JSON.parse(correction.snapshot).accountServiceRestatement).toMatchObject({
+      version: 1, scope, day, batchId: batch.id, reviewRevision: account.revision, sourceHash: original.sourceHash, draftHash: original.draftHash,
+      previousEventId: review.id, reviewEventId: review.id, priorAnswered: 1,
+      added: [{ contactId: late.contactId, sessionId: late.id }],
+      report: { contacts: original.service.contacts, answered: [original.service.answered[0], { contactId: late.contactId }] },
+    });
+    expect(await item('account')).toEqual(closed);
+    expect(await item('client-complaint')).toEqual(complaint);
+    expect(await prisma.workforceDay.findUniqueOrThrow({ where: { id: batch.id } })).toEqual(batch);
+    expect(judge).toHaveBeenCalledOnce();
+  });
+
+  it('chains concurrent completions exactly once and starts a fresh baseline on redraft', async () => {
+    const [first, second, third] = await sessions();
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    await Promise.all([turn(first.id, 0), turn(second.id, 0)]);
+    const original = await history(account.id);
+    await Promise.all([turn(first.id, 1), turn(second.id, 1)]);
+    await prisma.$transaction(async tx => {
+      await lockScope(tx, scope);
+      await restateAccountService(tx, scope, day, first.contactId);
+    });
+    const changes = (await history(account.id)).slice(original.length);
+    expect(changes).toHaveLength(2);
+    const [one, two] = changes.map(e => JSON.parse(e.snapshot).accountServiceRestatement);
+    expect(one.priorAnswered).toBe(0);
+    expect(two.priorAnswered).toBe(1);
+    expect(two.previousEventId).toBe(changes[0].id);
+    expect(two.report.answered.map((a: { sessionId: string }) => a.sessionId)).toEqual([first.id, second.id]);
+    await updateWorkforceItem({ id: account.id, revision: account.revision, status: 'queued', message: 'Refresh the account answer.' }, 'Reviewer');
+    await answerDailyAccountQuestion(day, account.id);
+    const revised = await item('account');
+    const review = (await history(account.id)).at(-1)!;
+    expect(JSON.parse(review.snapshot).accountReviewCommitment.service.answered).toHaveLength(2);
+    await turn(third.id, 0);
+    await turn(third.id, 1);
+    const last = (await history(account.id)).at(-1)!;
+    expect(JSON.parse(last.snapshot).accountServiceRestatement).toMatchObject({
+      previousEventId: review.id, reviewEventId: review.id, reviewRevision: revised.revision, priorAnswered: 2,
+    });
+    expect((await close(revised)).status).toBe('done');
+  });
+
+  it('excludes another tenant, another day and a separate journey even if marked answered', async () => {
+    const [first, second, third] = await sessions();
+    await prisma.workforceServiceSession.update({ where: { id: first.id }, data: { scope: 'other-tenant', status: 'answered' } });
+    await prisma.workforceServiceSession.update({ where: { id: second.id }, data: { day: addDays(day, -1), status: 'answered' } });
+    await prisma.workforceServiceSession.update({ where: { id: third.id }, data: { contactId: 'persistent-journey', status: 'answered' } });
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    expect(evidenceOf(account, 'Service conversations at publication')).toContain('0 of');
+  });
+
+  it.each(['batch', 'transcript', 'receipt', 'foreign receipt'])('withholds a correction on changed %s evidence and retains the service response', async fault => {
+    const [first, second] = await sessions();
+    await answerDailyAccountQuestion(day);
+    const account = await item('account');
+    await turn(first.id, 0);
+    await turn(first.id, 1);
+    if (fault === 'batch') {
+      const where = { scope_day: { scope, day } };
+      const row = await prisma.workforceDay.findUniqueOrThrow({ where });
+      await prisma.workforceDay.update({ where, data: { summary: row.summary + '\n' } });
+    } else if (fault === 'foreign receipt') {
+      const row = await prisma.workforceServiceSession.findUniqueOrThrow({ where: { id: first.id } });
+      const receipts = JSON.parse(row.receipts);
+      receipts[0].contactId = second.contactId;
+      await prisma.workforceServiceSession.update({ where: { id: first.id }, data: { receipts: JSON.stringify(receipts) } });
+    } else {
+      await prisma.workforceServiceSession.update({
+        where: { id: first.id }, data: fault === 'transcript' ? { transcript: '[]' } : { receipts: '[]' },
+      });
+    }
+    await turn(second.id, 0);
+    await expect(turn(second.id, 1)).resolves.toMatchObject({ status: 'answered' });
+    const last = (await history(account.id)).at(-1)!;
+    expect(last.message).toContain('Service restatement withheld');
+    expect(JSON.parse(last.snapshot)).toMatchObject({ withheld: true, contactId: second.contactId });
+    expect(await item('account')).toEqual(account);
+  });
 
   it('records dated commitments and records independent closure without changing the cohort', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });

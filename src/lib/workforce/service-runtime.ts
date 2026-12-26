@@ -11,6 +11,7 @@ import {serviceSource,persistentServiceSource,followupQuestion,type ServiceSourc
 import {workforceScope} from './scope';
 import {insertItem} from './mutations';
 import {lockScope,recordWorkforceEvent} from './activity';
+import {restateAccountService} from './account-commitment';
 
 type Tx=Prisma.TransactionClient;
 async function enqueueTurn(tx:Tx,id:string,turn:number){
@@ -107,6 +108,7 @@ export async function runServiceTurn(id:string,turn:number,agent:ServiceAgent=sy
    throw Error(`AI reply withheld: ${errors.join(' ')}`);
   }
   return await prisma.$transaction(async tx=>{
+   if(turn===1)await lockScope(tx,scope);
    const active=await tx.workforceServiceSession.findFirstOrThrow({where:{id,scope,turn,phase:'reply',leaseToken:token,leaseUntil:{gt:new Date()}}});
    const transcript=JSON.parse(active.transcript) as ServiceMessage[];
    transcript.push({role:'agent',text:response.value.message,execution:'model',at:new Date().toISOString()});
@@ -114,6 +116,7 @@ export async function runServiceTurn(id:string,turn:number,agent:ServiceAgent=sy
    await tx.workforceServiceSession.update({where:{id},data:{transcript:JSON.stringify(transcript),runs:JSON.stringify([...JSON.parse(active.runs),meta(response,'reply',turn)]),status:turn===0?'queued':'answered',phase:'plan',turn:turn+1,plan:null,error:null,leaseToken:null,leaseUntil:null}});
    await updateItem(tx,active.itemId,turn===0?'in_progress':'review',`AI service reply recorded for ${source.contactId}, turn ${turn+1}. Business outcome: ${active.outcome}. ${turn===0?'Scripted member follow-up queued.':'Conversation answered; an answer is not proof of prescription access.'}`,{label:`AI service reply ${turn+1}`,detail:JSON.stringify({message:response.value.message,factIds:response.value.factIds,receipt,model:response.model,reservationId:response.reservationId,usage:response.usage})});
    if(turn===0)await enqueueTurn(tx,id,1);
+   if(turn===1&&active.contactId.startsWith(`${active.day}:`))await restateAccountService(tx,scope,active.day,active.contactId);
    return {id,turn:turn+1,status:turn===0?'queued':'answered',outcome:active.outcome};
   });
  }catch(error){
