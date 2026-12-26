@@ -57,7 +57,7 @@ Coverage is the Glass application's OpenAI calls through `judge`, shared across 
 
 An account review records the count of completed two-turn service conversations as of publication. The denominator is the New York batch's scripted contacts. A separate persistent journey, a partial conversation or a budget wait contributes nothing to the count. The review event preserves the batch and draft hashes, cutoff and linked contact and session IDs.
 
-When another linked conversation finishes, its final reply and the account restatement commit together. Account activity shows the previous and revised counts, the newly answered contacts and the cutoff. The event links to the review and previous report. A redraft starts a new baseline. Old reviews without a baseline have no retrospective counts. A source mismatch withholds the new figure for reconciliation. These updates measure replies only and leave recorded claim outcomes, the original draft, the complaint and the review deadline intact.
+When another linked conversation finishes, its final reply and the account restatement commit together. Publication and corrections lock the same account row before reading the count. Account activity shows the previous and revised counts, the newly answered contacts and the cutoff. The event links to the review and previous report. A redraft starts a new baseline. Old reviews without a baseline have no retrospective counts. A source mismatch withholds the new figure for reconciliation. These updates measure replies only and leave recorded claim outcomes, the original draft, the complaint and the review deadline intact.
 
 ## Queue CLI
 

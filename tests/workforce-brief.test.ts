@@ -4,7 +4,6 @@ import type { ServiceAgent } from '@/lib/agents/member-service/synthetic';
 import { prisma } from '@/lib/db';
 import { reconcileAccountDay } from '@/lib/workforce/account-evidence';
 import { restateAccountService } from '@/lib/workforce/account-commitment';
-import { lockScope } from '@/lib/workforce/activity';
 import { runServiceTurn } from '@/lib/workforce/service-runtime';
 import { answerDailyAccountQuestion, applyClientDisagreement } from '@/lib/workforce/brief';
 import { addDays, type Evidence } from '@/lib/workforce/domain';
@@ -195,8 +194,12 @@ describe.skipIf(process.env.SIMULATION_DB_TEST !== '1')('persisted account brief
     const original = await history(account.id);
     await Promise.all([turn(first.id, 1), turn(second.id, 1)]);
     await prisma.$transaction(async tx => {
-      await lockScope(tx, scope);
       await restateAccountService(tx, scope, day, first.contactId);
+      // A second connection must skip the locked account even on a replay.
+      const available = await prisma.$queryRaw`
+        SELECT "id" FROM "WorkforceItem" WHERE "id" = ${account.id} FOR UPDATE SKIP LOCKED
+      `;
+      expect(available).toEqual([]);
     });
     const changes = (await history(account.id)).slice(original.length);
     expect(changes).toHaveLength(2);

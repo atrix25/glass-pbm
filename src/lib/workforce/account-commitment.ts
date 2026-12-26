@@ -27,6 +27,17 @@ function batchHash(batch: Batch) {
   return digest(JSON.stringify([batch.id, batch.scope, batch.day, batch.summary, batch.events]));
 }
 
+// Serialize just this account's publication and corrections. The lock must
+// precede the report read, even when the item has already been closed.
+async function lockAccountReport(tx: Prisma.TransactionClient, scope: string, day: string) {
+  const [account] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "WorkforceItem"
+    WHERE "scope" = ${scope} AND "dedupeKey" = ${`${scope}:account:${day}`}
+    FOR UPDATE
+  `;
+  return account;
+}
+
 async function savedReview(tx: Prisma.TransactionClient, itemId: string) {
   const event = await tx.workforceEvent.findFirst({
     where: { itemId, snapshot: { contains: '"accountReviewCommitment":' } },
@@ -45,9 +56,12 @@ export async function issueAccountReviewCommitment(
   if (item.scope !== batch.scope || !draftLabel || !draft) {
     throw Error('A review commitment requires a saved draft for this synthetic batch.');
   }
-  const previous = await savedReview(tx, item.id);
   const isAccount = draftLabel === 'Account response draft';
-  const service = isAccount ? await accountServiceReport(tx, batch, now) : null;
+  if (isAccount && (await lockAccountReport(tx, batch.scope, batch.day))?.id !== item.id) {
+    throw Error('The account changed before publication.');
+  }
+  const previous = await savedReview(tx, item.id);
+  const service = isAccount ? await accountServiceReport(tx, batch, new Date()) : null;
   const commitment: AccountReviewCommitment = {
     batchId: batch.id,
     day: batch.day,
@@ -73,13 +87,10 @@ export async function issueAccountReviewCommitment(
   };
 }
 
-/** Called under the scope lock after saving the final reply, in the same transaction. */
+/** Called after saving the final reply, in the same transaction. */
 export async function restateAccountService(tx: Prisma.TransactionClient, scope: string, day: string, contactId: string) {
-  const item = await tx.workforceItem.findUnique({
-    where: { dedupeKey: `${scope}:account:${day}` },
-    select: { id: true, scope: true },
-  });
-  if (!item || item.scope !== scope) return;
+  const item = await lockAccountReport(tx, scope, day);
+  if (!item) return;
   const review = await savedReview(tx, item.id);
   // A legacy answer has no as-of service count. Never infer one retrospectively.
   if (!review?.commitment.service) return;

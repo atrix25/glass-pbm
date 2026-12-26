@@ -5,7 +5,6 @@ import { judge } from '@/lib/agents/brain';
 import { prisma } from '@/lib/db';
 import type { Prisma, WorkforceDay, WorkforceItem } from '@/generated/prisma';
 import { accountTotals, reconcileAccountDay } from './account-evidence';
-import { lockScope } from './activity';
 import type { Evidence, updateInput } from './domain';
 import { updateItemInTransaction } from './mutations';
 import { workforceScope } from './scope';
@@ -97,7 +96,6 @@ export async function answerDailyAccountQuestion(day: string, itemId?: string) {
 
   const source = reconcileAccountDay(row);
   const updateDrafts = (updates: (z.input<typeof updateInput> | null | false)[], recordCommitments = false) => prisma.$transaction(async tx => {
-    if (recordCommitments && accountToUpdate) await lockScope(tx, scope);
     const results = [];
     for (const update of updates) {
       results.push(update ? await updateItemInTransaction(tx, scope, update, 'Account agent', true, recordCommitments ? row : undefined) : null);

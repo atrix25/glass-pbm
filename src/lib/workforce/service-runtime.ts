@@ -108,7 +108,6 @@ export async function runServiceTurn(id:string,turn:number,agent:ServiceAgent=sy
    throw Error(`AI reply withheld: ${errors.join(' ')}`);
   }
   return await prisma.$transaction(async tx=>{
-   if(turn===1)await lockScope(tx,scope);
    const active=await tx.workforceServiceSession.findFirstOrThrow({where:{id,scope,turn,phase:'reply',leaseToken:token,leaseUntil:{gt:new Date()}}});
    const transcript=JSON.parse(active.transcript) as ServiceMessage[];
    transcript.push({role:'agent',text:response.value.message,execution:'model',at:new Date().toISOString()});
