@@ -13,17 +13,15 @@ const thought=<T>(value:T)=>({value,brain:'model' as const,model:'injected-test-
 const provider:ConversationProvider={caller:async()=>thought({message:'Please investigate my rejected prescription.',finished:false,consentRetry:false}),agent:async()=>thought({message:'I will request an internal review. Access is not yet verified.',factIds:['case','access'],action:'request_review'})};
 describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic business',()=>{
  let env:string;const environments:string[]=[];const scopes:string[]=[];
- beforeEach(async()=>{
-  const sponsor=`simulation-test-${crypto.randomUUID()}`;
-  vi.stubEnv('TENANT_SPONSOR_ID',sponsor);
-  env=environmentId();environments.push(env);
-  const initialized=await initializeSimulation();scopes.push(initialized.scope);
-  await prisma.simulationEnvironment.update({where:{id:env},data:{enabled:true}});
- });
+ beforeEach(async()=>{const sponsor=`simulation-test-${crypto.randomUUID()}`;vi.stubEnv('TENANT_SPONSOR_ID',sponsor);env=environmentId();environments.push(env);const initialized=await initializeSimulation();scopes.push(initialized.scope);});
  afterEach(()=>vi.unstubAllEnvs());
  afterAll(async()=>{await prisma.workforceItem.deleteMany({where:{scope:{in:scopes}}});await prisma.simulationEnvironment.deleteMany({where:{id:{in:environments}}});await prisma.$disconnect();});
  async function submit(scenario:Parameters<typeof submitClaim>[4],n=1,provenance:'live'|'seeded'='seeded'){
-  return prisma.$transaction(async tx=>{await lock(tx,env);return submitClaim(tx,env,`test:${scenario}:${n}`,n,scenario,at,provenance);});
+  return prisma.$transaction(async tx=>{
+   const current=await lock(tx,env);
+   if(provenance==='live'&&!current.enabled)await tx.simulationEnvironment.update({where:{id:env},data:{enabled:true}});
+   return submitClaim(tx,env,`test:${scenario}:${n}`,n,scenario,at,provenance);
+  });
  }
  async function drain(until:Date,max=1000){for(let i=0;i<max;i++)if(!await runBusinessTask(until,env))return;throw Error('Task drain exceeded bound.');}
  async function advanceClock(until:Date){
