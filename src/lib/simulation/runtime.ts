@@ -78,7 +78,10 @@ export async function runBusinessTask(now=new Date(),environment=environmentId()
 export async function claimConversationTask(now=new Date(),environment=environmentId()){
  return prisma.$transaction(async tx=>{
   const found=await tx.simulationEnvironment.findUnique({where:{id:environment}});if(!found)return null;
-  await lock(tx,environment);
+  const env=await lock(tx,environment);
+  // Check the pause under the same lock as the claim. Isolated lab runs have
+  // their own controls and deliberately keep live arrivals disabled.
+  if(environment===environmentId()&&!env.enabled)return null;
   const stale=await tx.simulationTask.findMany({where:{environmentId:environment,lane:'ai',status:'running',leaseUntil:{lt:now}}});
   for(const t of stale)await tx.simulationTask.update({where:{id:t.id},data:{status:t.attempts>=3?'failed':'pending',leaseToken:null,leaseUntil:null,error:'Conversation worker lease expired; recorded turns are retained.'}});
   const next=await tx.simulationTask.findFirst({where:{environmentId:environment,lane:'ai',status:'pending',dueAt:{lte:now}},orderBy:[{dueAt:'asc'},{id:'asc'}]});if(!next)return null;
