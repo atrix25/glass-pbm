@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/db';
+import { modelBudget } from '@/lib/model-budget/store';
+import { workforceSnapshot } from '@/lib/workforce/store';
 import { initializeWorkforce, workforceScope, setWorkforceControl, scheduleWorkforceDay, runWorkforceDay, claimEngineeringWork, updateWorkforceItem, createWorkforceItem } from '@/lib/workforce/store';
 
 describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('workforce Postgres transactions', () => {
@@ -16,6 +18,15 @@ describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('workforce Postgres trans
     }
     if(oldSponsor===undefined) delete process.env.TENANT_SPONSOR_ID; else process.env.TENANT_SPONSOR_ID=oldSponsor;
     await prisma.$disconnect();vi.useRealTimers();
+  });
+  it('keeps the queue accessible through an allowance outage', async()=>{
+    const snapshot=vi.spyOn(modelBudget,'snapshot').mockRejectedValueOnce(Error('Unavailable'));
+    try {
+      const result=await workforceSnapshot();
+      expect(result.items.length).toBeGreaterThan(0);
+      expect(result.control?.id).toBe(scope);
+      expect(result.budget).toBeNull();
+    } finally { snapshot.mockRestore(); }
   });
   it('deduplicates concurrent scheduling and day execution, including all financial events',async()=>{
     await setWorkforceControl(true,32);

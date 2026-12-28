@@ -28,6 +28,24 @@ describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('durable shared model all
     const s=await store.snapshot();expect(s.accountedMicros).toBe(600);expect(s.reservedMicros).toBe(19_000_000);
     expect(s.agents.reduce((n,a)=>n+a.accountedMicros,0)).toBe(600);
   });
+  it('reads committed allowance while a writer holds the control row',async()=>{
+    await store.reserve('agent', 1000);
+    const before=await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}});
+    await prisma.$transaction(async tx=>{
+      await tx.modelBudgetControl.update({where:{id},data:{haltedReason:'uncommitted pause'}});
+      const result=await store.snapshot();
+      expect(result.pauseReason).toBeNull();
+      expect(result.reservedMicros).toBe(1000);
+    },{timeout:5000});
+    const committed=await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}});
+    expect((await store.snapshot()).pauseReason).toBe('uncommitted pause');
+    expect(await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}})).toEqual(committed);
+    expect(before.haltedReason).toBeNull();
+  });
+  it('fails closed without a control and preserves empty ledgers',async()=>{
+    expect(await store.snapshot()).toMatchObject({agents:[],remainingMicros:DAILY_LIMIT_MICROS});
+    await expect(createBudgetStore(prisma,'missing-control').snapshot()).rejects.toThrow('unavailable');
+  });
   it('carries pending and uncertain calls across midnight; completed calls free unused holds',async()=>{
     const a=await store.reserve('a',10_000_000),b=await store.reserve('b',10_000_000);
     await store.uncertain(a.id);

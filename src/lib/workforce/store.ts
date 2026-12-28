@@ -50,7 +50,8 @@ export async function workforceSnapshot() {
     prisma.workforceDay.findMany({ where: { scope }, orderBy: { day: 'desc' }, take: 7, select: { id: true, day: true, summary: true, createdAt: true } }),
     prisma.workforceItem.groupBy({ by: ['status'], where: { scope }, _count: true }),
     prisma.job.findMany({ where: { id: { contains: scope }, type: { in: ['workforce-day','workforce-brief','workforce-journey'] } }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, type: true, status: true, error: true, attempts: true, finishedAt: true, availableAt: true } }),
-    modelBudget.snapshot(),
+    // The queue remains usable if the optional allowance display cannot be read.
+    modelBudget.snapshot().catch(() => null),
     prisma.workforceJourney.findMany({where:{scope},orderBy:{createdAt:"desc"},take:12,include:{enrollment:true,serviceCase:true,claims:{include:{entries:true},orderBy:{attempt:"asc"}}}}),
     prisma.workforceSlackDelivery.groupBy({by:["status"],where:{thread:{subscription:{scope}}},_count:true}),
     prisma.workforceSlackDelivery.findMany({where:{status:{in:['failed','uncertain']},thread:{subscription:{scope}}},orderBy:{createdAt:'desc'},take:10,select:{id:true,status:true,error:true,thread:{select:{itemId:true}}}}),
