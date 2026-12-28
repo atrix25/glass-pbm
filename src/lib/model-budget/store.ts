@@ -43,22 +43,46 @@ export function createBudgetStore(db: PrismaClient, budgetId = 'glass', clock = 
     await db.modelBudgetReservation.updateMany({where:{id,budgetId,status:'pending'},data:{status:'uncertain',note:'Provider charge unknown; full reservation retained until reconciliation.'}});
   }
   async function snapshot() {
-    const day = budgetDay(clock());
-    // Consistent read under the same short global lock as reservation writes.
-    return db.$transaction(async tx => {
-      const control = await tx.modelBudgetControl.update({where:{id:budgetId},data:{updatedAt:clock()}});
-      const daily = await tx.modelBudgetDay.findUnique({where:{budgetId_day:{budgetId,day}}});
-      const groups = await tx.modelBudgetReservation.groupBy({by:['agentId','status'],where:{budgetId,OR:[{day},{settledAt:{gte: new Date(clock().getTime()-48*3600000)},status:'settled'},{status:{in:PENDING_STATES}}]},_sum:{reservedMicros:true,accountedMicros:true},_count:true});
-      // Exact day inclusion for cross-midnight records without hardcoded UTC offset.
-      const settled = await tx.modelBudgetReservation.findMany({where:{budgetId,status:'settled',OR:[{day},{settledAt:{gte:new Date(clock().getTime()-48*3600000)}}]},select:{agentId:true,day:true,settledAt:true,accountedMicros:true}});
-      const agents: Record<string,{agentId:string;accountedMicros:number;reservedMicros:number;uncertainCalls:number}> = {};
-      const agent=(id:string)=>agents[id]??(agents[id]={agentId:id,accountedMicros:0,reservedMicros:0,uncertainCalls:0});
-      for (const g of groups) if (PENDING_STATES.includes(g.status)) { const a=agent(g.agentId); a.reservedMicros+=g._sum.reservedMicros??0; if(g.status==='uncertain') a.uncertainCalls+=g._count; }
-      for (const r of settled) if(r.day===day || (r.settledAt && budgetDay(r.settledAt)===day)) agent(r.agentId).accountedMicros+=r.accountedMicros??0;
-      const reservedMicros=Object.values(agents).reduce((sum,a)=>sum+a.reservedMicros,0), accountedMicros=daily?.accountedMicros??0;
-      const pauseReason=control.haltedReason ?? (day<control.enabledFromDay ? `Paid calls resume ${control.enabledFromDay} at midnight New York time; rollout-day usage was unmetered.` : day>=PRICE_VALID_BEFORE?'Price review due.':null);
-      return {day,timeZone:'America/New_York',limitMicros:DAILY_LIMIT_MICROS,accountedMicros,reservedMicros,remainingMicros:pauseReason?0:Math.max(0,DAILY_LIMIT_MICROS-accountedMicros-reservedMicros),pauseReason,priceVersion:PRICE_VERSION,agents:Object.values(agents)};
-    });
+    const now = clock();
+    const day = budgetDay(now);
+    const recent = new Date(now.getTime() - 48 * 3600000);
+    // One statement sees a consistent committed ledger without taking the writer's lock.
+    // The left joins also retain a control with no activity yet.
+    const rows = await db.$queryRaw<{
+      enabledFromDay: string; haltedReason: string | null; dailyMicros: number | null;
+      agentId: string | null; status: string | null; day: string | null; settledAt: Date | null;
+      reservedMicros: number | null; accountedMicros: number | null;
+    }[]>`
+      SELECT c."enabledFromDay", c."haltedReason", d."accountedMicros" AS "dailyMicros",
+             r."agentId", r."status", r."day", r."settledAt", r."reservedMicros", r."accountedMicros"
+      FROM "ModelBudgetControl" c
+      LEFT JOIN "ModelBudgetDay" d ON d."budgetId" = c."id" AND d."day" = ${day}
+      LEFT JOIN "ModelBudgetReservation" r ON r."budgetId" = c."id" AND (
+        r."status" = ANY(${PENDING_STATES}::text[])
+        OR (r."status" = 'settled' AND (r."day" = ${day} OR r."settledAt" >= ${recent}))
+      )
+      WHERE c."id" = ${budgetId}
+    `;
+    const control = rows[0];
+    if (!control) throw new BudgetDenied('Shared model allowance is unavailable.');
+    const agents = new Map<string, {agentId:string;accountedMicros:number;reservedMicros:number;uncertainCalls:number}>();
+    for (const row of rows) {
+      if (row.agentId === null || row.status === null) continue;
+      const pending = PENDING_STATES.includes(row.status);
+      if (!pending && row.day !== day && (!row.settledAt || budgetDay(row.settledAt) !== day)) continue;
+      const agent = agents.get(row.agentId) ?? {agentId:row.agentId,accountedMicros:0,reservedMicros:0,uncertainCalls:0};
+      if (pending) {
+        agent.reservedMicros += row.reservedMicros ?? 0;
+        if (row.status === 'uncertain') agent.uncertainCalls++;
+      } else {
+        agent.accountedMicros += row.accountedMicros ?? 0;
+      }
+      agents.set(row.agentId, agent);
+    }
+    const reservedMicros = Array.from(agents.values()).reduce((sum,a)=>sum+a.reservedMicros,0);
+    const accountedMicros = control.dailyMicros ?? 0;
+    const pauseReason=control.haltedReason ?? (day<control.enabledFromDay ? `Paid calls resume ${control.enabledFromDay} at midnight New York time; rollout-day usage was unmetered.` : day>=PRICE_VALID_BEFORE?'Price review due.':null);
+    return {day,timeZone:'America/New_York',limitMicros:DAILY_LIMIT_MICROS,accountedMicros,reservedMicros,remainingMicros:pauseReason?0:Math.max(0,DAILY_LIMIT_MICROS-accountedMicros-reservedMicros),pauseReason,priceVersion:PRICE_VERSION,agents:Array.from(agents.values())};
   }
   return {reserve,settle,uncertain,snapshot};
 }

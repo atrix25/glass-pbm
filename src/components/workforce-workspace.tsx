@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, CheckCircle2, CircleHelp, Play, Pause, RefreshCw, Plus } from 'lucide-react';
 import type { workforceSnapshot } from '@/lib/workforce/store';
 import { statuses } from '@/lib/workforce/domain';
@@ -17,23 +17,43 @@ export function WorkforceWorkspace() {
   const [filter, setFilter] = useState('active'), [selected, setSelected] = useState<string | null>(null);
   const [answer, setAnswer] = useState(''), [draft, setDraft] = useState(''), [title, setTitle] = useState(''), [adding, setAdding] = useState(false);
   const [feed, setFeed] = useState<FeedEvent[]>([]), [feedDay, setFeedDay] = useState(''), [feedError, setFeedError] = useState('');
+  const [refreshError, setRefreshError] = useState('');
+  const request = useRef<AbortController | null>(null);
   const load = useCallback(async () => {
-    const response = await fetch('/api/workforce', { cache: 'no-store' });
-    const value = await response.json();
-    if (!response.ok) throw Error(value.error ?? 'Could not load the workforce.');
-    setData(value); setObservedAt(Date.now());
-    const linked=new URLSearchParams(window.location.search).get("item");
-    if(linked)setSelected(current=>current??linked);
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      const response = await fetch('/api/workforce', { cache: 'no-store', signal: controller.signal });
+      const value = await response.json();
+      if (!response.ok) throw Error(value.error ?? 'Could not load the workforce.');
+      if (controller.signal.aborted) return;
+      setData(value); setObservedAt(Date.now()); setRefreshError('');
+      const linked=new URLSearchParams(window.location.search).get("item");
+      if(linked)setSelected(current=>current??linked);
+    } catch (e) {
+      if (!controller.signal.aborted) setRefreshError(e instanceof Error ? e.message : 'Could not load the workforce.');
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
   }, []);
   useEffect(() => {
-    const refresh = () => void load().catch(e => setError(e.message));
-    refresh(); const interval = setInterval(refresh, 15000); return () => clearInterval(interval);
+    const refresh = () => { if (!document.hidden && !request.current) void load(); };
+    refresh();
+    const interval = setInterval(refresh, 15000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+      request.current?.abort();
+      request.current = null;
+    };
   }, [load]);
   async function act(action: string, input?: unknown) {
     setBusy(true); setError('');
     try {
       const response = await fetch('/api/workforce', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, input }) });
       const value = await response.json(); if (!response.ok) throw Error(value.error ?? 'Action failed.');
+      request.current?.abort();
       await load(); return true;
     } catch (e) { setError(e instanceof Error ? e.message : 'Action failed.'); return false; }
     finally { setBusy(false); }
@@ -57,7 +77,11 @@ export function WorkforceWorkspace() {
       <button className={button} onClick={() => setAdding(!adding)}><Plus size={16}/> Add work</button>
     </div>
     {error && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">{error}</div>}
-    {!data && !error && <p role="status">Loading workforce…</p>}
+    {refreshError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+      {refreshError} {data && 'Showing the last successful refresh. '}
+      <button className="underline" onClick={() => { if (!request.current) void load(); }}>Retry now</button>
+    </div>}
+    {!data && !refreshError && <p role="status">Loading workforce…</p>}
     {data && <>
       <div className="grid gap-3 sm:grid-cols-4">
         <Metric label="Working now" value={count('in_progress')} icon={<Activity size={18}/>} />
@@ -83,10 +107,12 @@ export function WorkforceWorkspace() {
       </section>
       <section aria-label="Model budget" className="rounded-xl border border-slate-200 bg-white p-4">
         <h2 className="font-medium">Shared model allowance · $20/day</h2>
+        {data.budget ? <>
         <p className="mt-1 text-sm text-slate-600">{data.budget.day} · New York · ${(data.budget.accountedMicros/1_000_000).toFixed(2)} accounted · ${(data.budget.reservedMicros/1_000_000).toFixed(2)} reserved · ${(data.budget.remainingMicros/1_000_000).toFixed(2)} available</p>
         {data.budget.pauseReason && <p className="mt-2 text-sm text-amber-800">{data.budget.pauseReason}</p>}
         <p className="mt-2 text-xs text-slate-500">Conservative allowance accounting, not an invoice. Uncertain charges stay reserved. Covers Glass app model calls; hosting, subscriptions and external calls are separate.</p>
         {data.budget.agents.length>0 && <details className="mt-3 text-sm"><summary className="cursor-pointer">Usage by agent</summary><ul className="mt-2 space-y-1">{data.budget.agents.map(a=><li key={a.agentId}>{a.agentId}: ${(a.accountedMicros/1_000_000).toFixed(2)} accounted · ${(a.reservedMicros/1_000_000).toFixed(2)} reserved{a.uncertainCalls>0 ? ` · ${a.uncertainCalls} uncertain calls` : ''}</li>)}</ul></details>}
+        </> : <p role="status" className="mt-2 text-sm text-amber-800">Allowance temporarily unavailable. The next refresh will retry.</p>}
       </section>
       {!data.control && <button disabled={busy} className={button} onClick={() => act('initialize')}>Initialize roadmap and queue</button>}
       {data.jobs?.filter(j=>j.status==='pending' && j.error && new Date(j.availableAt).getTime()>observedAt).map(job=><p key={job.id} className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm">{job.type}: {job.error} Next attempt: {new Date(job.availableAt).toLocaleString()}.</p>)}

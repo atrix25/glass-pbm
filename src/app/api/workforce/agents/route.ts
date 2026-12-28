@@ -1,4 +1,4 @@
-import { serviceAccess, serviceError } from '@/lib/service/access';
+import { serviceAccess, serviceError, serviceReadError } from '@/lib/service/access';
 import { agentDashboard, agentTaskDetail } from '@/lib/workforce/dashboard';
 import { recordWorkProgress } from '@/lib/workforce/progress';
 export const dynamic = 'force-dynamic';
@@ -8,7 +8,7 @@ export async function GET(request:Request) {
     const id=new URL(request.url).searchParams.get('item');
     const data=id?await agentTaskDetail(id):await agentDashboard();
     return data?Response.json(data,{headers:{'Cache-Control':'no-store'}}):Response.json({error:'Work item not found.'},{status:404});
-  } catch(error){return serviceError(error)}
+  } catch(error){return serviceReadError(error)}
 }
 export async function POST(request:Request) {
   try {

@@ -1,6 +1,6 @@
 import { startEligibilityJourney } from '@/lib/workforce/journey';
 import { z } from 'zod';
-import { serviceAccess, serviceError } from '@/lib/service/access';
+import { serviceAccess, serviceError, serviceReadError } from '@/lib/service/access';
 import { prisma } from '@/lib/db';
 import { workforceScope, workforceSnapshot, initializeWorkforce, setWorkforceControl, scheduleWorkforceDay, createWorkforceItem, updateWorkforceItem, retryWorkforceJob, bulkAcceptWorkforceItems } from '@/lib/workforce/store';
 
@@ -16,7 +16,7 @@ export async function GET(request: Request) {
       return Response.json({ day, summary: JSON.parse(row.summary), events: JSON.parse(row.events) });
     }
     return Response.json(await workforceSnapshot());
-  } catch (error) { return serviceError(error); }
+  } catch (error) { return serviceReadError(error); }
 }
 
 export async function POST(request: Request) {

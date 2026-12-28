@@ -14,3 +14,9 @@ export async function serviceAccess(request:Request){
 }
 export type {Access} from "./identity";
 export function serviceError(e:unknown){return Response.json({error:e instanceof Error?e.message:'Request failed.'},{status:e instanceof ServiceError?e.status:400})}
+export function serviceReadError(error: unknown) {
+ if (error instanceof Error && 'code' in error && (error.code === 'P2024' || error.code === 'P2028')) {
+  return Response.json({error:'The database is busy. Please try again shortly.'}, {status:503});
+ }
+ return serviceError(error);
+}

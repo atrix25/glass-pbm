@@ -61,6 +61,6 @@ jobs:
       - name: Persisted workforce account brief regression
         run: node --conditions=react-server node_modules/vitest/vitest.mjs run tests/workforce-brief.test.ts --reporter=default
       - name: Persisted workforce lifecycle regression
-        run: npx vitest run tests/workforce-lifecycle-integration.test.ts tests/workforce-store.test.ts --reporter=default
+        run: node --conditions=react-server --import tsx node_modules/vitest/vitest.mjs run tests/workforce-lifecycle-integration.test.ts tests/workforce-store.test.ts tests/model-budget-store.test.ts --reporter=default
         env:
           WORKFORCE_DB_TEST: '1'
