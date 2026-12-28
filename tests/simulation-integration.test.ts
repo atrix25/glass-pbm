@@ -17,7 +17,11 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
  afterEach(()=>vi.unstubAllEnvs());
  afterAll(async()=>{await prisma.workforceItem.deleteMany({where:{scope:{in:scopes}}});await prisma.simulationEnvironment.deleteMany({where:{id:{in:environments}}});await prisma.$disconnect();});
  async function submit(scenario:Parameters<typeof submitClaim>[4],n=1,provenance:'live'|'seeded'='seeded'){
-  return prisma.$transaction(async tx=>{await lock(tx,env);return submitClaim(tx,env,`test:${scenario}:${n}`,n,scenario,at,provenance);});
+  return prisma.$transaction(async tx=>{
+   const current=await lock(tx,env);
+   if(provenance==='live'&&!current.enabled)await tx.simulationEnvironment.update({where:{id:env},data:{enabled:true}});
+   return submitClaim(tx,env,`test:${scenario}:${n}`,n,scenario,at,provenance);
+  });
  }
  async function drain(until:Date,max=1000){for(let i=0;i<max;i++)if(!await runBusinessTask(until,env))return;throw Error('Task drain exceeded bound.');}
  async function advanceClock(until:Date){
@@ -534,6 +538,24 @@ describe.skipIf(process.env.SIMULATION_DB_TEST!=='1')('continuous synthetic busi
   for(let i=0;i<100;i++)if(!await runBusinessTask(until,env))break;
   expect(await prisma.simulationTask.count({where:{environmentId:env,lane:'business',status:'done'}})).toBeGreaterThan(0);
   expect((await scheduleSimulation(until,env)).minutes).toBe(0);
+ });
+ it('holds due conversation turns during a pause and resumes the same contact once',async()=>{
+  const claim=await submit('routine',321,'live');
+  const contact=await prisma.$transaction(tx=>createContact(tx,claim,'paused-contact',at));
+  const caller=vi.fn(provider.caller);
+  const agent=vi.fn(provider.agent);
+  await runConversation(at,env,{caller,agent});
+  await configureSimulation({enabled:false},at);
+  const before=await simulationDetail(contact.id);
+  const nextDay=new Date(at.getTime()+DAY);
+  expect(await runConversation(nextDay,env,{caller,agent})).toBe(false);
+  expect(await simulationDetail(contact.id)).toEqual(before);
+  expect(caller).toHaveBeenCalledTimes(1);
+  expect(agent).not.toHaveBeenCalled();
+  await configureSimulation({enabled:true},nextDay);
+  expect(await runConversation(nextDay,env,{caller,agent})).toBe(true);
+  expect(agent).toHaveBeenCalledTimes(1);
+  expect(dataOf<Conversation>(await prisma.simulationRecord.findUniqueOrThrow({where:{id:contact.id}})).messages).toHaveLength(2);
  });
  it('recovers an expired conversation lease without duplicating a persisted turn',async()=>{
   const claim=await submit('routine',321,'live'),contact=await prisma.$transaction(tx=>createContact(tx,claim,'recover-contact',at));

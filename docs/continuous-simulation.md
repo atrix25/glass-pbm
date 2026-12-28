@@ -27,8 +27,11 @@ of ninety historical days, not an entire historical population census. The
 worker also finishes seeding incrementally. Seeded histories never invent AI
 transcripts or measured historical service performance.
 
-`pause` stops new arrivals and preserves accepted work. `enable` starts from the
-current minute, without backfilling intentionally paused time. A worker outage
+`pause` stops new arrivals and holds queued conversation turns, including those
+due after the next budget reset. An in-flight turn may finish. Business tasks
+already accepted continue, and separate customer lab tests have their own controls.
+`enable` resumes queued turns and starts arrivals from the current minute without
+backfilling intentionally paused time. A worker outage
 while enabled retains its cursor and catches up five minutes per scheduler
 transaction. Recovered events retain their intended business time, and events
 also have the actual recording timestamp. UI controls expose the same actions.
