@@ -20,11 +20,16 @@ export function SimulationLive(){
    try{
     const query=new URLSearchParams({view:'records',kind,...(employer?{employer}:{}),...(member?{member}:{}),...(provenance?{provenance}:{}),...(cursor?{before:cursor}:{})});
     const options={cache:'no-store' as const,signal:controller.signal};
-    const [a,b]=await Promise.all([fetch('/api/simulation',options),fetch(`/api/simulation?${query}`,options)]);
-    if(!a.ok||!b.ok)throw Error('Could not refresh operations.');
-    const [snapshot,rows]=await Promise.all([a.json(),b.json()]);
+    const read=async(url:string)=>{
+     const response=await fetch(url,options);
+     if(!response.ok)throw Error('Could not refresh operations.');
+     return response.json();
+    };
+    // A failed request must not start another poll while its sibling is still running.
+    const [snapshot,rows]=await Promise.allSettled([read('/api/simulation'),read(`/api/simulation?${query}`)]);
+    if(snapshot.status==='rejected'||rows.status==='rejected')throw Error('Could not refresh operations.');
     if(!controller.signal.aborted){
-     setData(snapshot);setRecords(rows);setUpdated(new Date().toLocaleTimeString());setError('');
+     setData(snapshot.value);setRecords(rows.value);setUpdated(new Date().toLocaleTimeString());setError('');
     }
    }catch(e){
     if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Refresh failed');

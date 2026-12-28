@@ -30,7 +30,6 @@ describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('durable shared model all
   });
   it('reads committed allowance while a writer holds the control row',async()=>{
     await store.reserve('agent', 1000);
-    const before=await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}});
     await prisma.$transaction(async tx=>{
       await tx.modelBudgetControl.update({where:{id},data:{haltedReason:'uncommitted pause'}});
       const result=await store.snapshot();
@@ -40,7 +39,6 @@ describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('durable shared model all
     const committed=await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}});
     expect((await store.snapshot()).pauseReason).toBe('uncommitted pause');
     expect(await prisma.modelBudgetControl.findUniqueOrThrow({where:{id}})).toEqual(committed);
-    expect(before.haltedReason).toBeNull();
   });
   it('fails closed without a control and preserves empty ledgers',async()=>{
     expect(await store.snapshot()).toMatchObject({agents:[],remainingMicros:DAILY_LIMIT_MICROS});

@@ -1,8 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '@/lib/db';
 import { modelBudget } from '@/lib/model-budget/store';
-import { workforceSnapshot } from '@/lib/workforce/store';
-import { initializeWorkforce, workforceScope, setWorkforceControl, scheduleWorkforceDay, runWorkforceDay, claimEngineeringWork, updateWorkforceItem, createWorkforceItem } from '@/lib/workforce/store';
+import { initializeWorkforce, workforceScope, workforceSnapshot, setWorkforceControl, scheduleWorkforceDay, runWorkforceDay, claimEngineeringWork, updateWorkforceItem, createWorkforceItem } from '@/lib/workforce/store';
 
 describe.skipIf(process.env.WORKFORCE_DB_TEST !== '1')('workforce Postgres transactions', () => {
   let scope: string;
