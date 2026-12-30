@@ -11,6 +11,10 @@ Transparent PBM proof of concept (Wisconsin ETF / Navitus ETG0013), evolving int
 
 ## Local
 
+For fictional claims without Postgres, run `npm install` and `npm run dev`, then open [the sandbox](http://localhost:3000/sandbox). It uses the 2026 IYC rules with fictional products, prices and coverage. Only the latest paid fill can be reversed. Refresh to clear all history.
+
+For the full database-backed app:
+
 ```bash
 brew services start postgresql@16   # or: docker compose up -d postgres
 cp .env.example .env                # DATABASE_URL=postgresql://…
