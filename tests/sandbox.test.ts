@@ -47,6 +47,13 @@ describe("fictional pharmacy session", () => {
     ).toBe("etg0013-amd1-exhibit-c");
   });
 
+  it("reports the actual fee when the cash price is below the contracted fee", () => {
+    const { outcome } = processFill({ ...fill, cashCents: 50 }, []);
+    expect(outcome.allowedDispensingFeeCents).toBe(50);
+    const step = outcome.trace.find((s) => s.ruleId === "pricing.lesser-of");
+    expect(step?.detail).toContain("$0.50 dispensing fee");
+  });
+
   it.each<[Partial<SandboxFill>, string]>([
     [{ active: false }, "65"],
     [{ inNetwork: false }, "40"],

@@ -930,7 +930,7 @@ export function adjudicate(ctx: AdjudicationContext): AdjudicationOutcome {
       totalAllowed: formatCents(toCents(pharmacyPricing.totalAllowedMicros)),
     },
     fired: true,
-    detail: `${PRICING_ARM_LABEL[pharmacyPricing.winningArm]} won at ${formatCents(toCents(pharmacyPricing.allowedIngredientCostMicros))}, plus a ${formatCents(rate.dispensingFeeCents)} dispensing fee.`,
+    detail: `${PRICING_ARM_LABEL[pharmacyPricing.winningArm]} won at ${formatCents(toCents(pharmacyPricing.allowedIngredientCostMicros))}, plus a ${formatCents(toCents(pharmacyPricing.dispensingFeeMicros))} dispensing fee.`,
     sourceDocumentId: SRC_EXHIBIT_C,
     citation: `Exhibit C, ${channel} ${brandGeneric}: AWP less ${rate.awpDiscountBps ? (rate.awpDiscountBps / 100).toFixed(2) : "n/a"}%, dispensing fee ${formatCents(rate.dispensingFeeCents)}.`,
   });
