@@ -182,5 +182,19 @@ export function processFill(
       deductibleAccumulatedCents: 0,
     },
   });
+  // Real contract rates apply, but the product catalog is entirely fictional.
+  for (const step of outcome.trace) {
+    if (step.ruleId === "pricing.benchmark.nadac") {
+      step.question = "What acquisition cost does this example assume?";
+      step.detail =
+        "This simulated NADAC is a fictional input, not a CMS survey price.";
+    } else if (step.ruleId === "coverage.plan-exclusion") {
+      step.detail = "The sample plan excludes Demo C from pharmacy coverage.";
+    } else if (step.sourceDocumentId !== "navitus-etf-formulary-2026") {
+      continue;
+    }
+    delete step.sourceDocumentId;
+    step.citation = "Fictional sandbox product catalog";
+  }
   return { fill: { ...fill }, outcome, reversed: false };
 }

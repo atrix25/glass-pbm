@@ -35,6 +35,18 @@ describe("fictional pharmacy session", () => {
     expect(cheap.planPaidCents).toBe(0);
   });
 
+  it("distinguishes sample product data from published rates", () => {
+    const { trace } = processFill(fill, []).outcome;
+    for (const id of ["pricing.benchmark.nadac", "coverage.formulary.level"]) {
+      const step = trace.find((s) => s.ruleId === id);
+      expect(step?.citation).toContain("Fictional");
+      expect(step?.sourceDocumentId).toBeUndefined();
+    }
+    expect(
+      trace.find((s) => s.ruleId === "pricing.lesser-of")?.sourceDocumentId,
+    ).toBe("etg0013-amd1-exhibit-c");
+  });
+
   it.each<[Partial<SandboxFill>, string]>([
     [{ active: false }, "65"],
     [{ inNetwork: false }, "40"],
