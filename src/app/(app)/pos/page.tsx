@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Card, SectionTitle } from "@/components/ui";
 import { PosTerminal } from "@/components/pos-terminal";
 import type { TraceSource } from "@/components/trace-viewer";
@@ -24,6 +25,8 @@ export default async function PosPage() {
       <SectionTitle description="A pharmacy transmits a claim and gets an answer back in under a second, and the member finds out what they owe when the pharmacist says a number out loud. This is that transaction, run live against the real engine, with the derivation attached.">
         Pharmacy point of sale
       </SectionTitle>
+
+      <Link href="/sandbox" className="inline-block text-sm font-semibold text-glass-800">Try fictional claims and reversals in the sandbox →</Link>
 
       <Card className="border-glass-600/25 bg-glass-50/40">
         <p className="px-5 py-3.5 text-[13px] leading-relaxed text-ink-700">
