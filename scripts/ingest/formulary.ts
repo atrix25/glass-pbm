@@ -132,11 +132,26 @@ const SKIP_PATTERNS = [
   /transaction processing\.\*\* Products listed/,
   /NC = Not Covered/,
   /NC\/3P= Not Covered/,
+  // Legend footers. Older PDFs printed several tokens on one line
+  // ("Plan Exclusion INF …"); the 2026-12-01 reprint wraps them, and a
+  // miss causes wrap-join to append "STStep Therapy" into the last drug
+  // name on the page — which then forges requiresStep via the name check.
+  /EXC=\s*Plan Exclusion/,
   /Plan Exclusion\s+INF/,
+  /^\s*INF\s+Infertility/,
   /Lumicera Mandatory Specialty/,
+  /Mandatory Specialty Pharmacy Program/,
   /Prior Authorization\s+QL\s+Quantity Limit/,
+  /Quantity Limit\s+RDX\s+Restricted to Diagnosis/,
+  /RDX\s+Restricted to Diagnosis/,
   /Restricted to Specialist\s+SF/,
+  /Limited to two 15 day fills per month for first 3 months/,
+  /Smoking CessationSTStep Therapy|CessationSTStep Therapy/,
   /Step Therapy\s+VAC\s+Vaccine Program/,
+  /Vaccine Program/,
+  /¢\s*RxCENTS/,
+  /generic\s*=\s*small letters/,
+  /BRANDS\s*=\s*CAPITAL LETTERS/,
   /Search Tip:/,
   /This is a large document/,
   /your keyboard\. It will then display/,
@@ -520,12 +535,19 @@ export function decodeFormularyRow(
 
   const level = row.level;
 
+  // Step Therapy in a rule parenthetical still counts (the document sometimes
+  // narrates the edit inside the name). Legend-footer text that leaked into
+  // the name must not: that path forged R/608 on covered non-ST drugs.
+  const stepTherapyInClause = splitParentheticals(name).some(
+    (part) => part.group && /Step Therapy/i.test(part.text),
+  );
+
   return {
     ...row,
     isBrandName,
     referenceBrand: equivMatch?.[1]?.trim(),
     requiresPA: has("PA"),
-    requiresStep: has("ST") || /Step Therapy/i.test(name),
+    requiresStep: has("ST") || stepTherapyInClause,
     hasQuantityLimit: has("QL") || Boolean(qlMatch) || Boolean(limitedMatch),
     mandatorySpecialty: has("MSP") || has("LMSP"),
     limitedDistribution: has("LD") || Boolean(ldMatch),
