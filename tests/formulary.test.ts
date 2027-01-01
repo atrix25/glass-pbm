@@ -25,6 +25,7 @@ import {
   cleanDrugName,
   decodeFormularyRow,
   parseDiagnosisRestriction,
+  parseFormularyIndex,
 } from "../scripts/ingest/formulary";
 import { drug, entry, makeContext } from "./fixtures";
 
@@ -39,6 +40,25 @@ function row(drugName: string, specialCode = "-", level = "2") {
     page: 1,
   });
 }
+
+/**
+ * Footer lines transcribed from the 2026-12-01 Navitus index reprint
+ * (page 16). Older SKIP patterns expected several legend tokens on one
+ * line; the wrap leaves `EXC=` / `STStep Therapy` unskipped and joinable
+ * into the last drug name on the page.
+ */
+const LEGEND_FOOTER_LINES = [
+  "            NC = Not Covered                       generic =small letters                  BRANDS= CAPITAL LETTERS",
+  "            EXC= Plan Exclusion",
+  "      INF   Infertility                      LD    Limited Distribution             LMSP  Lumicera Mandatory Specialty Pharmacy Program",
+  "      MSP   Mandatory Specialty Pharmacy ProgramOTCOver-the-Counter                 PA    Prior Authorization",
+  "      QL    Quantity Limit                   RDX   Restricted to Diagnosis          RS    Restricted to Specialist",
+  "      SF    Limited to two 15 day fills per month for first 3 monthsSMKGSmoking CessationSTStep Therapy",
+  "      VAC   Vaccine Program                  ¢     RxCENTS",
+  "    Coverage of medications, including those not otherwise identified by qualifiers such as QL, may be subject to safety screenings and other clinical edits in the course of claims",
+  "    transaction processing.** Products listed may not be all inclusive and are subject to change.",
+  "                                                           Page 16 of 264",
+];
 
 describe("the special code legend is decoded, not guessed", () => {
   it("carries every token the document's footer prints", () => {
@@ -68,6 +88,51 @@ describe("the special code legend is decoded, not guessed", () => {
     // bracket so "(LIPITOR equiv)" does not make a generic look like a brand.
     expect(row("OZEMPIC INJ").isBrandName).toBe(true);
     expect(row("atorvastatin tab (LIPITOR equiv)").isBrandName).toBe(false);
+  });
+
+  it("does not treat legend-footer Step Therapy text as a UM flag", () => {
+    // A covered beta blocker whose name was wrap-joined with the page legend
+    // must stay requiresStep=false; otherwise POS invents R/608.
+    const polluted = row(
+      "carvedilol tab (COREG equiv) EXC= Plan Exclusion MSP   Mandatory Specialty Pharmacy ProgramOTCOver-the-Counter PA Prior Authorization QL Quantity Limit RDX Restricted to Diagnosis RS Restricted to Specialist SF Limited to two 15 day fills per month for first 3 monthsSMKGSmoking CessationSTStep Therapy VAC Vaccine Program ¢ RxCENTS",
+      "-",
+      "1",
+    );
+    expect(polluted.requiresStep).toBe(false);
+    expect(polluted.requiresPA).toBe(false);
+  });
+
+  it("still reads Step Therapy when the document narrates it in a clause", () => {
+    const narrated = row(
+      "morphine sulfate ER tab (MS CONTIN equiv) (Step Therapy requires step through IR opioid if opioid naïve (Opioid ER Dependency))",
+      "-",
+      "2",
+    );
+    expect(narrated.requiresStep).toBe(true);
+
+    const coded = row("buprenorphine patch (BUTRANS equiv)", "QL-ST", "2");
+    expect(coded.requiresStep).toBe(true);
+  });
+
+  it("does not append wrapped legend footers into the last drug on a page", () => {
+    // Spacing is transcribed from index page 16 of the 2026-12-01 PDF so the
+    // fixed-width column detector sees the same layout as production ingest.
+    const pages = [
+      {
+        pageNumber: 16,
+        lines: [
+          "    Drug Name                                                      Special Code     Level    Category",
+          "    carvedilol tab (COREG equiv)                                   -                1        BETA BLOCKERS",
+          ...LEGEND_FOOTER_LINES,
+        ],
+      },
+    ];
+    const parsed = parseFormularyIndex(pages).map(decodeFormularyRow);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0].cleanName).toBe("carvedilol tab");
+    expect(parsed[0].drugName).not.toMatch(/EXC=|Step Therapy|Vaccine Program/i);
+    expect(parsed[0].requiresStep).toBe(false);
+    expect(parsed[0].specialistRestricted).toBe(false);
   });
 });
 
