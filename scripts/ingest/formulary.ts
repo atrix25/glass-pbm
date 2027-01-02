@@ -14,6 +14,11 @@
  *  2. Long category names wrap onto following lines.
  *  3. When a drug name is long enough it runs straight into the special code
  *     column with no separating space, e.g. "...28 days)MSP-PA-QL".
+ *  4. When the special code is long enough it runs straight into the level
+ *     digit with no separating space, e.g. "...Specialist)QL-RS2". The glued
+ *     token is not a bare level, so a level-only search misses the row and
+ *     wrap-join appends it onto the previous drug — dropping covered products
+ *     such as SIVEXTRO from the catalogue.
  *
  * So rather than slicing at fixed offsets, we anchor on the level token, walk
  * left to find the special code, and treat everything to its left as the name.
@@ -167,6 +172,14 @@ function detectLayout(line: string): ColumnLayout | null {
  * Given a line and the layout, try to read it as a complete record row.
  * Returns null when the line is a continuation or noise.
  */
+/**
+ * Special code glued to a level digit, e.g. "QL-RS2" or ")LD-PA-QL4".
+ * The optional leading delimiter matches the same shapes name→code joining
+ * already allows (`)` when a rule clause runs into the code column).
+ */
+const GLUED_CODE_LEVEL_RE =
+  /(?:^|[\s)])([A-Z¢]{1,4}(?:[-/][A-Z0-9¢]{1,4})*)(100%\/EX|NC\/3P|\$0|NC|EXC|[1-4]|\d{1,3}%)(?=\s|$)/g;
+
 function parseRecordLine(
   line: string,
   layout: ColumnLayout,
@@ -189,6 +202,36 @@ function parseRecordLine(
       break;
     }
   }
+
+  // When the special code runs into the level (QL-RS2), the narrow window often
+  // sees only a suffix like "-PA-QL4". Search from the Special Code column for
+  // a legend-valid code glued to a level, and take the match whose level sits
+  // closest to the Level column.
+  if (levelStart < 0) {
+    const gluedStart = Math.max(0, layout.codeCol - 2);
+    const gluedEnd = Math.min(line.length, layout.levelCol + 14);
+    const gluedWindow = line.slice(gluedStart, gluedEnd);
+    GLUED_CODE_LEVEL_RE.lastIndex = 0;
+    let best: { levelStart: number; levelToken: string; dist: number } | null =
+      null;
+    let gm: RegExpExecArray | null;
+    while ((gm = GLUED_CODE_LEVEL_RE.exec(gluedWindow)) !== null) {
+      const parts = gm[1].split(/[-/]/);
+      if (!parts.every((p) => CODE_TOKENS.has(p))) continue;
+      const candidate = gm[2];
+      const offsetInMatch = gm[0].length - candidate.length;
+      const absStart = gluedStart + gm.index + offsetInMatch;
+      const dist = Math.abs(absStart - layout.levelCol);
+      if (!best || dist < best.dist) {
+        best = { levelStart: absStart, levelToken: candidate, dist };
+      }
+    }
+    if (best) {
+      levelStart = best.levelStart;
+      levelToken = best.levelToken;
+    }
+  }
+
   if (levelStart < 0) return null;
 
   const beforeLevel = line.slice(0, levelStart);
