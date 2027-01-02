@@ -25,6 +25,7 @@ import {
   cleanDrugName,
   decodeFormularyRow,
   parseDiagnosisRestriction,
+  parseFormularyIndex,
 } from "../scripts/ingest/formulary";
 import { drug, entry, makeContext } from "./fixtures";
 
@@ -39,6 +40,107 @@ function row(drugName: string, specialCode = "-", level = "2") {
     page: 1,
   });
 }
+
+/**
+ * Transcribed from Alphabetical Index page 86 of the 2026-12-01 Navitus ETF
+ * formulary PDF: SIVEXTRO's special code runs into the level digit (QL-RS2),
+ * which used to make parseRecordLine return null and wrap-join the covered
+ * L2 row into the preceding NC SITZMARKS name.
+ */
+const PAGE_86_GLUED_LEVEL = {
+  pageNumber: 86,
+  lines: [
+    "    Drug Name                                                      Special Code     Level    Category",
+    "    SITAVIG TAB                                                    -                NC       ANTIVIRALS",
+    "    SITZMARKS CAP                                                  -                NC       DIAGNOSTIC PRODUCTS",
+    "    SIVEXTRO TAB  (QL= 6 tabs/fill; Restricted to Infectious Disease Specialist)QL-RS2       ANTI-INFECTIVE AGENTS - MISC.",
+    "    SKLICE LOTION                                                  -                NC       DERMATOLOGICALS",
+  ],
+};
+
+describe("a special code glued to its level stays its own row", () => {
+  it("parses SIVEXTRO QL-RS2 as covered L2 instead of folding into SITZMARKS", () => {
+    const rows = parseFormularyIndex([PAGE_86_GLUED_LEVEL]);
+    const sitzmarks = rows.filter((r) => /^SITZMARKS\b/i.test(r.drugName));
+    const sivextro = rows.filter((r) => /^SIVEXTRO\b/i.test(r.drugName));
+
+    expect(sitzmarks).toHaveLength(1);
+    expect(sitzmarks[0].level).toBe("NC");
+    expect(sitzmarks[0].specialCode).toBe("-");
+    expect(sitzmarks[0].drugName).not.toMatch(/SIVEXTRO/i);
+
+    expect(sivextro).toHaveLength(1);
+    expect(sivextro[0].specialCode).toBe("QL-RS");
+    expect(sivextro[0].level).toBe("2");
+    expect(sivextro[0].category).toContain("ANTI-INFECTIVE");
+
+    const decoded = decodeFormularyRow(sivextro[0]);
+    expect(decoded.cleanName).toBe("SIVEXTRO TAB");
+    expect(decoded.hasQuantityLimit).toBe(true);
+    expect(decoded.qlQuantity).toBe(6);
+    expect(decoded.specialistRestricted).toBe(true);
+    expect(decoded.notCovered).toBe(false);
+  });
+
+  it("parses LD-PA-QL4 and LD-PA-QL-SF4 when the code runs into the level", () => {
+    const rows = parseFormularyIndex([
+      {
+        pageNumber: 1,
+        lines: [
+          "    Drug Name                                                      Special Code     Level    Category",
+          "    VOTRIENT TAB                                                   -                NC       ANTINEOPLASTICS",
+          "    VOWST CAP (QL= 12 caps/fill; Only available through Orsini 800-410-8575)LD-PA-QL4        GASTROINTESTINAL AGENTS - MISC.",
+          "    PALYNZIQ INJ (QL= 1 inj/day; Only available through Accredo 800-803-2523)LD-PA-QL-SF4",
+          "                                                                                             ENDOCRINE AND METABOLIC AGENTS -",
+        ],
+      },
+    ]);
+
+    const vowst = rows.find((r) => /^VOWST\b/i.test(r.drugName));
+    const palynziq = rows.find((r) => /^PALYNZIQ\b/i.test(r.drugName));
+    const votrient = rows.find((r) => /^VOTRIENT\b/i.test(r.drugName));
+
+    expect(votrient?.drugName).not.toMatch(/VOWST/i);
+    expect(vowst).toMatchObject({ specialCode: "LD-PA-QL", level: "4" });
+    expect(palynziq).toMatchObject({ specialCode: "LD-PA-QL-SF", level: "4" });
+  });
+
+  it("still rejects a first fill when the glued row was lost to ingest", () => {
+    // Mirrors the production failure: no FormularyEntry for the NDC because
+    // resolveNadac never saw a clean SIVEXTRO TAB row.
+    const sivextro = drug({
+      name: "SIVEXTRO 200 MG TABLET",
+      isBrandLabel: true,
+      nadacPerUnit: 472.23427,
+    });
+    const lostCtx = makeContext({
+      drug: sivextro,
+      quantityDispensed: 6,
+      daysSupply: 6,
+    });
+    // makeContext coalesces null with ??, so clear the entry after build.
+    lostCtx.formularyEntry = null;
+    const lost = adjudicate(lostCtx);
+    expect(lost.responseStatus).toBe("R");
+    expect(lost.rejectCodes).toContain("MR");
+
+    const covered = adjudicate(
+      makeContext({
+        drug: sivextro,
+        formularyEntry: entry({
+          level: "2",
+          specialCode: "QL-RS",
+          hasQuantityLimit: true,
+          qlQuantity: 6,
+          qlBasis: "dispensing-unit",
+        }),
+        quantityDispensed: 6,
+        daysSupply: 6,
+      }),
+    );
+    expect(covered.responseStatus).toBe("P");
+  });
+});
 
 describe("the special code legend is decoded, not guessed", () => {
   it("carries every token the document's footer prints", () => {
